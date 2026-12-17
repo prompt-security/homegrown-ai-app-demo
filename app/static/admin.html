@@ -922,7 +922,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
 
               <div id="ollamaDetails" style="display:none">
 
-                <div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
+                <div id="row-ollama-service" class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
                   <div class="setting-label">Service</div>
                   <div class="setting-desc">Start or stop the Ollama Docker container. Requires Docker socket to be mounted (see <code>docker-compose.yml</code>).</div>
                   <div style="display:flex;align-items:center;gap:8px">
@@ -937,16 +937,18 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
                   <div class="setting-desc">
                     URL of the Ollama instance reachable from inside Docker.
                     Default: <code>http://ollama:11434</code> (Docker Compose service).
+                    Any other host is treated as a <strong>remote</strong> instance — the local Ollama container is not needed or managed.
                     <br><span style="color:var(--yellow)">Changing this requires a LiteLLM container restart to take effect.</span>
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;width:100%;max-width:520px">
                     <input type="text" id="appOllamaUrl" placeholder="http://ollama:11434"
-                      autocomplete="off" spellcheck="false"
+                      autocomplete="off" spellcheck="false" oninput="onOllamaUrlInput()"
                       style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;padding:6px 10px;outline:none">
                     <button id="ollamaTestBtn" class="btn btn-sm" onclick="testOllamaConnection()"
                       style="white-space:nowrap;flex-shrink:0">Test Connection</button>
                   </div>
                   <div id="ollamaTestResult" style="display:none;font-size:12px;margin-top:2px"></div>
+                  <div id="ollamaRemoteNote" style="display:none;font-size:12px;color:var(--muted)">☁ Remote Ollama instance — no local container required.</div>
                 </div>
 
                 <div id="row-ollama-model" class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
@@ -970,6 +972,19 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
                     <span id="ollamaDetectStatus" style="font-size:12px;color:var(--muted);display:none"></span>
                   </div>
                   <input type="hidden" id="appOllamaModels">
+                </div>
+
+                <div id="row-ollama-testprompt" class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
+                  <div class="setting-label">Test Prompt</div>
+                  <div class="setting-desc">Send a prompt straight to the selected model to confirm it responds. Does not use your chat quota or Prompt Security.</div>
+                  <div style="display:flex;gap:8px;align-items:center;max-width:520px;width:100%">
+                    <input type="text" id="ollamaTestPromptInput" value="Say hello in one short sentence."
+                      autocomplete="off" spellcheck="false"
+                      style="flex:1;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;padding:6px 10px;outline:none"
+                      onkeydown="if(event.key==='Enter')testOllamaPrompt()">
+                    <button id="ollamaTestPromptBtn" class="btn btn-sm" onclick="testOllamaPrompt()" style="white-space:nowrap;flex-shrink:0">Send</button>
+                  </div>
+                  <div id="ollamaTestPromptResult" style="display:none;width:100%;max-width:520px;font-size:12px;line-height:1.5;padding:8px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);white-space:pre-wrap;word-break:break-word"></div>
                 </div>
 
                 <div id="row-ollama-pull" class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
@@ -1457,7 +1472,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     const ollamaSvcDown  = s.ollama_enabled && (_ollamaServiceStatusValue === 'stopped' || _ollamaServiceStatusValue === 'docker_unavailable');
     const ollamaNoModel  = s.ollama_enabled && (!_savedOllamaModel || !_detectedOllamaModels.includes(_savedOllamaModel));
     // ollamaReady: service running AND a valid model is selected — satisfies the "at least one LLM source" requirement
-    const ollamaReady = s.ollama_enabled && _ollamaServiceStatusValue === 'running'
+    const ollamaReady = s.ollama_enabled && _ollamaSvcUp()
       && !!_savedOllamaModel && _detectedOllamaModels.includes(_savedOllamaModel);
 
     let sections = '';
@@ -1501,7 +1516,8 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
 
     // ── Ollama ───────────────────────────────────────────────────────────────
     if (s.ollama_enabled) {
-      const svcLabel = _ollamaServiceStatusValue === 'running' ? '● Running'
+      const svcLabel = _ollamaServiceStatusValue === 'remote'  ? '☁ Remote'
+                     : _ollamaServiceStatusValue === 'running' ? '● Running'
                      : _ollamaServiceStatusValue === 'unknown'  ? '? Unknown'
                      : '○ Not running';
       sections += group('Ollama', 'sp-ollama', [
@@ -2033,6 +2049,29 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     }
   }
 
+  async function testOllamaPrompt() {
+    const btn    = document.getElementById('ollamaTestPromptBtn');
+    const out    = document.getElementById('ollamaTestPromptResult');
+    const prompt = document.getElementById('ollamaTestPromptInput').value.trim();
+    const model  = _activeOllamaModel || _savedOllamaModel;
+    const url    = document.getElementById('appOllamaUrl').value.trim() || 'http://ollama:11434';
+    const show = (txt, color) => { out.style.display = 'block'; out.style.color = color || 'var(--text)'; out.textContent = txt; };
+    if (!model)  { show('Select a model above first.', 'var(--yellow)'); return; }
+    if (!prompt) { show('Enter a prompt to send.', 'var(--yellow)'); return; }
+    btn.disabled = true; btn.textContent = 'Sending…';
+    show(`Waiting for ${model}…`, 'var(--muted)');
+    try {
+      const res = await api('/admin/ollama/test-prompt', { method: 'POST', body: JSON.stringify({ url, model, prompt }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) show('✗ ' + (data.detail || 'Request failed'), 'var(--red)');
+      else show(`✓ ${data.model} · ${(data.elapsed_ms / 1000).toFixed(1)}s\n\n${data.response || '(empty response)'}`, 'var(--text)');
+    } catch (e) {
+      show('✗ Request failed — check browser console', 'var(--red)');
+    } finally {
+      btn.disabled = false; btn.textContent = 'Send';
+    }
+  }
+
   async function saveAppSettings() {
     const errEl = document.getElementById('appSettingsErr');
     const okEl  = document.getElementById('appSettingsOk');
@@ -2103,7 +2142,13 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
       renderOllamaModelPicker();
       const svcBadge = document.getElementById('ollamaServiceBadge');
       const svcBtn   = document.getElementById('ollamaServiceBtn');
-      if (!ollamaOn) {
+      if (_isRemoteOllama()) {
+        okEl.textContent = 'Saved';
+        okEl.style.display = 'inline';
+        btn.textContent = 'Saved ✓';
+        refreshOllamaServiceStatus();
+        setTimeout(() => { btn.textContent = 'Save'; okEl.style.display = 'none'; }, 2500);
+      } else if (!ollamaOn) {
         // Call stop endpoint and show real success/failure
         btn.textContent = 'Saved ✓';
         if (svcBadge) { svcBadge.textContent = '⏳ Stopping…'; svcBadge.style.background = 'rgba(243,156,18,0.15)'; svcBadge.style.color = '#f39c12'; }
@@ -4232,6 +4277,29 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   let _activeOllamaModel  = '';   // currently selected in the picker (may be unsaved)
   let _savedOllamaModel   = '';   // last-saved value (live in the DB / active in chat)
 
+  // Only the Compose service host "ollama" is a managed local container; any other host is remote.
+  function _isRemoteOllama() {
+    const raw = (document.getElementById('appOllamaUrl')?.value || '').trim();
+    if (!raw) return false;
+    try { return new URL(raw).hostname.toLowerCase() !== 'ollama'; } catch (_) { return false; }
+  }
+  function _ollamaSvcUp() { return _ollamaServiceStatusValue === 'running' || _ollamaServiceStatusValue === 'remote'; }
+
+  function _applyOllamaRemoteState() {
+    const remote = _isRemoteOllama();
+    const svcRow = document.getElementById('row-ollama-service');
+    const note   = document.getElementById('ollamaRemoteNote');
+    if (svcRow) svcRow.style.display = remote ? 'none' : '';
+    if (note)   note.style.display   = remote ? 'block' : 'none';
+    return remote;
+  }
+
+  function onOllamaUrlInput() {
+    if (_settingsInitializing || !_ollamaEnabled) return;
+    clearTimeout(onOllamaUrlInput._t);
+    onOllamaUrlInput._t = setTimeout(refreshOllamaServiceStatus, 400);
+  }
+
   function updateOllamaNavStatus() {
     const dot = document.getElementById('ollamaNavDot');
     if (!dot) return;
@@ -4252,7 +4320,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   function updateOllamaActionButtons() {
     // Disable Detect / Pull controls when the toggle is on but the service isn't running yet —
     // either because settings haven't been saved (service not started) or it's genuinely stopped.
-    const serviceRunning = _ollamaServiceStatusValue === 'running';
+    const serviceRunning = _ollamaSvcUp();
     const locked = _ollamaEnabled && !_savedOllamaEnabled && !serviceRunning;
     const warn        = document.getElementById('ollamaUnsavedWarning');
     const detectBtn   = document.getElementById('ollamaDetectBtn');
@@ -4270,6 +4338,15 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     const badge = document.getElementById('ollamaServiceBadge');
     const btn   = document.getElementById('ollamaServiceBtn');
     if (!badge || !btn) return;
+    if (_applyOllamaRemoteState()) {
+      _ollamaServiceStatusValue = 'remote';
+      _updateModelRowVisibility();
+      _updateLlmKeysNavVisibility();
+      updateOllamaNavStatus();
+      updateOllamaActionButtons();
+      detectOllamaModels();
+      return;
+    }
     badge.textContent = 'Checking…';
     badge.style.background = 'rgba(150,150,150,0.15)';
     badge.style.color = 'var(--muted)';
@@ -4299,9 +4376,11 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   }
 
   function _updateModelRowVisibility() {
-    const running = _ollamaServiceStatusValue === 'running';
+    const running = _ollamaSvcUp();
     const modelRow = document.getElementById('row-ollama-model');
     const pullRow  = document.getElementById('row-ollama-pull');
+    const testRow  = document.getElementById('row-ollama-testprompt');
+    if (testRow)  testRow.style.display  = running ? '' : 'none';
     if (modelRow) modelRow.style.display = running ? '' : 'none';
     if (pullRow)  pullRow.style.display  = running ? '' : 'none';
   }
@@ -4312,7 +4391,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     if (llmNavBtn) llmNavBtn.style.display = '';
     // Nav dot: only warn if neither Ollama (running+model) nor any LLM key satisfies the requirement.
     if (!_settingsInitializing) {
-      const ollamaReady = _ollamaServiceStatusValue === 'running'
+      const ollamaReady = _ollamaSvcUp()
         && !!_savedOllamaModel && _detectedOllamaModels.includes(_savedOllamaModel);
       _setNavDot('sp-llmkeys', !ollamaReady && !_anyProviderSet);
     }
