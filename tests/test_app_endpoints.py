@@ -502,3 +502,49 @@ async def test_chat_stream_admin_can_bypass_ps_with_skip_flag(client, db, test_t
     assert done["ps_scanned"] is False
     assert mock_prompt.await_count == 0
     assert mock_response.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_ollama_test_prompt_requires_admin(client, auth_token):
+    response = await client.post(
+        "/admin/ollama/test-prompt",
+        json={"url": "http://remote:11434", "model": "m", "prompt": "hi"},
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ollama_test_prompt_returns_model_reply(client, db):
+    import httpx
+
+    admin = User(email="admin-ollama@test.com", hashed_password=hash_password("password"), role="admin", is_active=True)
+    db.add(admin)
+    await db.commit()
+    await db.refresh(admin)
+    headers = {"Authorization": f"Bearer {create_access_token({'sub': str(admin.id)})}"}
+
+    class _FakeClient:
+        def __init__(self, *a, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, json=None):
+            assert url == "http://remote.example:11434/api/chat"
+            assert json["model"] == "gemma3:1b" and json["stream"] is False
+            return httpx.Response(200, json={"message": {"content": "Hello!"}})
+
+    with patch("main.httpx.AsyncClient", _FakeClient):
+        ok = await client.post(
+            "/admin/ollama/test-prompt",
+            json={"url": "http://remote.example:11434/", "model": "gemma3:1b", "prompt": "hi"},
+            headers=headers,
+        )
+    assert ok.status_code == 200
+    assert ok.json()["response"] == "Hello!"
+
+    missing = await client.post(
+        "/admin/ollama/test-prompt",
+        json={"url": "http://remote.example:11434", "model": "", "prompt": "hi"},
+        headers=headers,
+    )
+    assert missing.status_code == 422

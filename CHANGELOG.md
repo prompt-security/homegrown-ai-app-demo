@@ -1,5 +1,19 @@
 # Changelog
 
+## [2026-12-21]
+### Changed
+- RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
+
+## [2026-12-17]
+### Fixed
+- Open-mode (guest) chat with Ollama models was routed through LiteLLM, which ignores the configured Ollama Base URL and failed with `model 'llama2' not found` / 500s in the LiteLLM logs. The guest stream now calls Ollama directly, like the authenticated path — @pj.norris
+
+### Added
+- Admin → Settings → Ollama: "Test Prompt" box that sends a prompt straight to the selected model and shows the reply and latency (`POST /admin/ollama/test-prompt`), so you can confirm a model works without opening the chat — @pj.norris
+
+### Changed
+- Admin → Settings → Ollama: when the Base URL points anywhere other than the Compose `ollama` host it is treated as a remote instance — the Docker service row is hidden, Save no longer starts/stops the local container, and model detect/pull/test work against the remote URL without the local Ollama service running — @pj.norris
+
 ## [2026-10-06]
 ### Fixed
 - File scan findings: violation-level detections (e.g. Prompt Injection) are now shown as finding categories; PS reports these only in the `violations` array with no corresponding `findings` entry, so they were silently omitted — `_renderFindingsSection` now accepts violations and injects any not already covered by a findings category as synthetic entries showing a "Blocked by policy" pill — @pj.norris

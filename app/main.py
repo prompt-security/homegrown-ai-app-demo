@@ -3192,6 +3192,53 @@ async def test_ollama_connection(
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.post("/admin/ollama/test-prompt")
+async def test_ollama_prompt(
+    body: dict,
+    admin: User = Depends(require_admin),
+):
+    """Send a single prompt to an Ollama model (local or remote) and return its reply."""
+    url = (body.get("url") or OLLAMA_BASE_URL).strip().rstrip("/")
+    model = (body.get("model") or "").strip()
+    prompt = (body.get("prompt") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=422, detail="URL must start with http:// or https://")
+    if not model:
+        raise HTTPException(status_code=422, detail="Model name required")
+    if not prompt:
+        raise HTTPException(status_code=422, detail="Prompt required")
+    if len(prompt) > 4000:
+        raise HTTPException(status_code=422, detail="Prompt too long (max 4000 characters)")
+    t0 = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0), verify=False) as client:
+            resp = await client.post(
+                f"{url}/api/chat",
+                json={"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False},
+            )
+        if resp.status_code != 200:
+            try:
+                detail = resp.json().get("error") or f"Ollama returned HTTP {resp.status_code}"
+            except Exception:
+                detail = f"Ollama returned HTTP {resp.status_code}"
+            raise HTTPException(status_code=502, detail=detail)
+        data = resp.json()
+        return {
+            "ok": True,
+            "model": model,
+            "response": (data.get("message") or {}).get("content", ""),
+            "elapsed_ms": round((time.monotonic() - t0) * 1000),
+        }
+    except httpx.ConnectError:
+        raise HTTPException(status_code=502, detail="Could not connect — is Ollama reachable at that URL?")
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Timed out waiting for the model (120s) — it may still be loading")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
 def _get_docker_client():
     """Connect to Docker daemon via socket. Raises HTTP 503 if unavailable."""
     if not _DOCKER_SDK_AVAILABLE:
@@ -4153,7 +4200,13 @@ async def guest_chat_stream(
 
         # LLM stream — bypass LiteLLM for discovered provider-prefixed models (e.g. openai/gpt-5.2)
         try:
-            llm, effective_model = _guest_llm_client(model)
+            if _detect_provider(model) == "ollama":
+                # Same as the authenticated path: call Ollama directly (honours the
+                # configured OLLAMA_BASE_URL, incl. remote hosts) instead of LiteLLM.
+                llm = AsyncOpenAI(api_key="ollama", base_url=f"{OLLAMA_BASE_URL}/v1", timeout=None)
+                effective_model = model.removeprefix("ollama/")
+            else:
+                llm, effective_model = _guest_llm_client(model)
             prompt_tokens = estimate_message_tokens(payload, model=effective_model)
             stream_kwargs: dict = {"model": effective_model, "messages": payload, "stream": True, "stream_options": {"include_usage": True}}
             if llm is litellm_client:
