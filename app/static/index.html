@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="icon" type="image/x-icon" href="/static/favicon.ico">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI Chat — Prompt Security Demo</title>
@@ -642,7 +642,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
 <!-- ── Main ── -->
 <div id="main">
   <header>
-    <img src="/static/favicon.png" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:6px;flex-shrink:0">
+    <img src="/static/prompt-icon.svg" alt="" style="width:28px;height:28px;object-fit:contain;border-radius:6px;flex-shrink:0">
     <div>
       <div class="header-title">HGA Prompt Demo</div>
       <div class="header-subtitle">powered by Prompt Security</div>
@@ -658,7 +658,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
     <button id="expNotesToolbarBtn" class="se-notes-toggle" title="Show 'Why PS Caught This' explanations"><span class="tog-dot"></span>Exp. Notes</button>
     <button id="compareModeBtn" title="Toggle compare mode">⚡ Compare</button>
     <div id="psWidget">
-      <button id="psToggleBtn" class="off" title="Click to toggle Prompt Security on/off"><img src="/static/favicon.png" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.6"> Prompt Security off</button>
+      <button id="psToggleBtn" class="off" title="Click to toggle Prompt Security on/off"><img src="/static/prompt-icon.svg" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.6"> Prompt Security off</button>
       <button id="psGearBtn" title="Configure Prompt Security settings">⚙</button>
     </div>
     <button id="helpBtn" title="Help & Tips">?</button>
@@ -724,7 +724,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
       <button id="sendBtn" title="Send">&#10148;</button>
     </div>
     <div id="compareActionRow">
-      <button class="cmp-action-btn cmp-ps-btn"  id="cmpSendLeftBtn"><img src="/static/favicon.png" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9">Prompt Security</button>
+      <button class="cmp-action-btn cmp-ps-btn"  id="cmpSendLeftBtn"><img src="/static/prompt-icon.svg" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9">Prompt Security</button>
       <button class="cmp-action-btn cmp-both-btn" id="cmpSendBothBtn">⚡ Compare Both</button>
       <button class="cmp-action-btn cmp-raw-btn"  id="cmpSendRightBtn">Raw LLM ⚡</button>
     </div>
@@ -1799,7 +1799,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
       const gear = document.getElementById('psGearBtn');
       if (configured && enabled) {
         psStatusEl.className = 'on';
-        psStatusEl.innerHTML = `<img src="/static/favicon.png" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9"> Prompt Security [API]`;
+        psStatusEl.innerHTML = `<img src="/static/prompt-icon.svg" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9"> Prompt Security [API]`;
         psStatusEl.title = 'Click to pause PS scanning'; gear.className = 'on';
       } else if (configured && !enabled) {
         psStatusEl.className = 'off'; psStatusEl.innerHTML = '⏸ Prompt Security paused';
@@ -1816,7 +1816,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
     const gear = document.getElementById('psGearBtn');
     if (AUTH_USER?.ps_configured && AUTH_USER?.ps_enabled) {
       psStatusEl.className = 'on';
-      psStatusEl.innerHTML = `<img src="/static/favicon.png" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9"> Prompt Security [API]`;
+      psStatusEl.innerHTML = `<img src="/static/prompt-icon.svg" alt="" style="width:13px;height:13px;vertical-align:middle;margin-right:5px;border-radius:3px;opacity:0.9"> Prompt Security [API]`;
       psStatusEl.title = 'Click to pause PS scanning';
       gear.className = 'on';
       chatEl.classList.add('ps-active'); chatEl.classList.remove('ps-inactive');
@@ -1970,7 +1970,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
   }
   function getSessionIcon(id) {
     const v = localStorage.getItem('hgapp_session_ps_' + id);
-    if (v === '1') return '<img src="/static/favicon.png" title="Prompt Security enabled" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;margin-right:4px;border-radius:3px">';
+    if (v === '1') return '<img src="/static/prompt-icon.svg" title="Prompt Security enabled" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;margin-right:4px;border-radius:3px">';
     if (v === '0') return '<span title="Raw LLM" style="margin-right:4px">🤖</span>';
     return '';
   }
@@ -1987,7 +1987,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
   function histIconInner(id) {
     if (isCompareSession(id)) return { html: '⚖️', title: 'Compare session' };
     const psSt = localStorage.getItem('hgapp_session_ps_' + id);
-    if (psSt === '1') return { html: '<img src="/static/favicon.png" alt="PS">', title: 'Prompt Security' };
+    if (psSt === '1') return { html: '<img src="/static/prompt-icon.svg" alt="PS">', title: 'Prompt Security' };
     if (psSt === '0') return { html: '🤖', title: 'Raw LLM' };
     return { html: '💬', title: '' };
   }
@@ -2894,7 +2894,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
 
     if (action === 'block' || action === 'modify') {
       const whyPanel = document.createElement('div'); whyPanel.className = 'ps-why-panel ps-why-section';
-      const whyLabel = document.createElement('div'); whyLabel.className = 'ps-why-label'; whyLabel.innerHTML = '<img src="/static/favicon.png" alt="PS" style="width:11px;height:11px;vertical-align:middle;margin-right:4px;border-radius:2px"> Why Prompt Security caught this';
+      const whyLabel = document.createElement('div'); whyLabel.className = 'ps-why-label'; whyLabel.innerHTML = '<img src="/static/prompt-icon.svg" alt="PS" style="width:11px;height:11px;vertical-align:middle;margin-right:4px;border-radius:2px"> Why Prompt Security caught this';
       const whyText = document.createElement('div'); whyText.className = 'ps-why-text';
       if (activeScenario?.why_caught) {
         whyText.textContent = activeScenario.why_caught;
@@ -2916,7 +2916,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
 
   function setAvatar(av, psScanned) {
     av.innerHTML = psScanned
-      ? '<img src="/static/favicon.png" alt="PS">'
+      ? '<img src="/static/prompt-icon.svg" alt="PS">'
       : '🤖';
   }
 
@@ -3034,7 +3034,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
     container.scrollTop = container.scrollHeight;
     function resolveIcon() {
       if (side === 'ps') {
-        av.innerHTML = '<img src="/static/favicon.png" alt="PS" style="width:18px;height:18px;object-fit:contain;border-radius:3px">';
+        av.innerHTML = '<img src="/static/prompt-icon.svg" alt="PS" style="width:18px;height:18px;object-fit:contain;border-radius:3px">';
       } else {
         av.textContent = '🤖';
       }

@@ -8,6 +8,7 @@
 - Hidden, unreachable "Prompt Security Integration Code" modal (`#codeViewModal`, API vs Gateway comparison) and its CSS/JS — @oritabac
 
 ### Changed
+- Prompt Security branding updated to the current logo from the PS platform login page: new "Prompt: from SentinelOne" wordmark (purple SentinelOne mark; a white-text version for the dark UI), browser tab icon now the platform `favicon.ico`, and in-app Prompt Security marks now use the official vector `prompt-icon.svg` instead of `favicon.png` — @oritabac
 - RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
 - Intro modal opens on **API Flow**, now an animated SVG in the architecture-diagram style (zones, PS node, numbered scan/LLM paths, hover tooltips with path highlighting, flow bar) — @oritabac
 - Integration Guide rebuilt from the Prompt Security API docs: Protect Prompt (single and multi-turn), Protect Response, Full Prevention Flow, Policies & Metadata (`policy_name`, `monitor_only`, correlation fields), File Sanitization (`/api/sanitizeFile` upload + poll), Response Format, No-Code & Postman; cURL / Python / Node.js switcher, `[REGION]` / `[APP_ID]` placeholders only — @oritabac

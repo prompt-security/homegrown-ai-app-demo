@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="icon" type="image/x-icon" href="/static/favicon.ico">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Admin · HGA Prompt Demo</title>
@@ -2754,7 +2754,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
           </div>`);
         } else {
           const psScannedChip = m.ps_scanned
-            ? `<span class="ga-chip ga-chip-ps"><img src="/static/favicon.png" style="width:11px;height:11px;vertical-align:middle;border-radius:2px;margin-right:3px">Prompt Security</span>${psActionChip[action] || ''}`
+            ? `<span class="ga-chip ga-chip-ps"><img src="/static/prompt-icon.svg" style="width:11px;height:11px;vertical-align:middle;border-radius:2px;margin-right:3px">Prompt Security</span>${psActionChip[action] || ''}`
             : `<span class="ga-chip ga-chip-raw">🤖 Raw LLM</span>`;
           const tokChip = m.total_tokens
             ? `<span class="ga-chip ga-chip-tok" ${tokTip}>🔢 ${m.total_tokens} tok</span>` : '';
@@ -2901,7 +2901,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
             </div>`;
           } else {
             const psScannedChip = m.ps_scanned
-              ? `<span class="ga-chip ga-chip-ps"><img src="/static/favicon.png" style="width:11px;height:11px;vertical-align:middle;border-radius:2px;margin-right:3px">Prompt Security</span>${psActionChip[action]||''}`
+              ? `<span class="ga-chip ga-chip-ps"><img src="/static/prompt-icon.svg" style="width:11px;height:11px;vertical-align:middle;border-radius:2px;margin-right:3px">Prompt Security</span>${psActionChip[action]||''}`
               : `<span class="ga-chip ga-chip-raw">🤖 Raw LLM</span>`;
             const tokChip = m.total_tokens ? `<span class="ga-chip ga-chip-tok" ${tokTip}>🔢 ${m.total_tokens} tok</span>` : '';
             const modelChip = model ? `<span class="ga-chip ga-chip-model">${model}</span>` : '';

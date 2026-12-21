@@ -80,3 +80,16 @@ def test_file_sanitization_example_shows_full_async_flow():
     pane = pane[:pane.index("</div></div>")]
     for needle in ("Test files", "file_sanitization_example.pdf", "TEXT_EXTRACTION_TMOUT_SEC", "3 minutes", "15 minutes", "100 MB"):
         assert needle in pane, needle
+
+
+def test_brand_assets_present_and_referenced():
+    for name in ("prompt-security-logo.png", "prompt-icon.svg", "favicon.ico"):
+        assert (STATIC / name).is_file(), name
+    assert not (STATIC / "favicon.png").exists()
+    login = (STATIC / "login.html").read_text(encoding="utf-8")
+    for html in (INDEX, ADMIN, login):
+        assert '<link rel="icon" type="image/x-icon" href="/static/favicon.ico">' in html
+        assert "/static/favicon.png" not in html
+    assert 'src="/static/prompt-security-logo.png"' in INDEX and 'src="/static/prompt-security-logo.png"' in ADMIN
+    assert "/static/prompt-icon.svg" in INDEX and "/static/prompt-icon.svg" in ADMIN
+    assert (STATIC / "prompt-icon.svg").read_text(encoding="utf-8").lstrip().startswith("<svg")
