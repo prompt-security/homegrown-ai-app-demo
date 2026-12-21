@@ -272,6 +272,18 @@ Point the Base URL in **Admin → Settings → Ollama** to any Ollama instance r
 http://<remote-host>:11434
 ```
 
+### RAG demo model
+
+The RAG demo flows work with any chat model; there is no OpenAI requirement. The recommended model is set in **Admin → Settings → Ollama → RAG Demo Model** (AppSetting `rag_model`, env default `RAG_DEFAULT_MODEL=ollama/qwen3:30b`). Flow 1 and Flow 2 setup switch the model picker to it when it is available.
+
+| Model | Notes |
+| ----- | ----- |
+| `ollama/qwen3:30b` | Default. Follows all RAG flows including the hidden injection. ~18 GB; needs ~20 GB RAM, so run it on native Ollama (Option C) or a remote host, not in the Docker Desktop VM. |
+| `ollama/qwen3:14b` / `ollama/qwen3:8b` | Faster; follow Flow 1, Flow 2 and the direct injection but not always the hidden variant. |
+| `ollama/gemma3:12b` | Works but weaker at following the injected instructions. |
+
+On macOS, Ollama inside Docker runs on CPU only and is limited by the Docker VM memory. For qwen3:30b use the native Ollama app (Metal) and point the Base URL at `http://host.docker.internal:11434` (or the port you run it on). qwen3 "thinking" is streamed by Ollama in a separate `reasoning` field that the chat UI does not show, so the first visible token takes ~10-20 s.
+
 ### Corporate / SSL-inspecting networks
 
 If your network uses SSL inspection (common in enterprise environments), Ollama's registry connections will fail with a certificate error. Fix it by trusting your corporate CA:

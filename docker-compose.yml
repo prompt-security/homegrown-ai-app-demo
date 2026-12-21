@@ -15,6 +15,8 @@ services:
       # Set in a .env file (never commit the actual key):  ENCRYPTION_KEY=<your-key>
       # WARNING: changing this key makes all previously encrypted DB values unreadable.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      RAG_DEFAULT_MODEL: ${RAG_DEFAULT_MODEL:-ollama/qwen3:30b}
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     depends_on:
       db:
@@ -50,7 +52,7 @@ services:
     environment:
       DATABASE_URL: "postgresql://hgapp:hgapp_dev@db:5432/litellm"
       PYTHONHTTPSVERIFY: "0"
-      OLLAMA_BASE_URL: "http://ollama:11434"
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
     command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
     restart: unless-stopped
 

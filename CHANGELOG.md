@@ -3,6 +3,14 @@
 ## [2026-12-21]
 ### Changed
 - RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
+- RAG demo panel: on top of the any-model buttons above, tiny local models get a soft hint in the same warning box (the "Select a model" message still shows when no model is selected), and Flow 1 / Flow 2 setup switch the picker to the RAG demo model when it is available — @oritabac
+- New RAG demo model setting: `rag_model` (Admin → Settings → Ollama → RAG Demo Model, returned by `GET /app/settings`) with env default `RAG_DEFAULT_MODEL=ollama/qwen3:30b`; Flow 1 and Flow 2 setup switch the picker to it when available (skipped when a fixed model is set) — @oritabac
+- `docker-compose.yml` passes `OLLAMA_BASE_URL` and `RAG_DEFAULT_MODEL` through to the app (and `OLLAMA_BASE_URL` to LiteLLM) so a host or remote Ollama can be used without editing the file — @oritabac
+
+### Fixed
+- Ollama chat calls now use a finite timeout (5 s connect, `OLLAMA_READ_TIMEOUT_S` read, default 300 s) instead of `timeout=None`, so an unreachable Ollama host fails fast with an error instead of hanging the chat — @oritabac
+- Open-mode (guest) chat now includes the RAG knowledge base in the system prompt, same as user-mode chat; previously guest chat ignored loaded RAG documents — @oritabac
+- Open-mode (guest) chat with an `ollama/` model keeps the direct Ollama path added on 2026-12-17, but now uses the shared Ollama client with a finite timeout instead of `timeout=None` — @oritabac
 
 ## [2026-12-17]
 ### Fixed
