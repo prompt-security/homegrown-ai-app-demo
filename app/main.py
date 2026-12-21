@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout as OpenAITimeout
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -237,7 +237,7 @@ def _ollama_client() -> AsyncOpenAI:
     return AsyncOpenAI(
         api_key="ollama",
         base_url=f"{OLLAMA_BASE_URL.rstrip('/')}/v1",
-        timeout=openai.Timeout(connect=5.0, read=OLLAMA_READ_TIMEOUT_S, write=30.0, pool=5.0),
+        timeout=OpenAITimeout(connect=5.0, read=OLLAMA_READ_TIMEOUT_S, write=30.0, pool=5.0),
         max_retries=0,
     )
 COMPOSE_PROJECT_NAME   = os.getenv("COMPOSE_PROJECT_NAME", "homegrown-ai-app-demo")

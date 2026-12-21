@@ -273,3 +273,13 @@ async def test_models_endpoint_picks_up_newly_pulled_ollama_model(client, auth_t
         second = await client.get("/models", headers=headers)
         ids = [m["id"] for m in second.json()["models"]]
         assert "ollama/qwen3:30b" in ids
+
+
+def test_ollama_client_has_bounded_timeout():
+    import main
+
+    llm = main._ollama_client()
+    assert llm.timeout.connect == 5.0
+    assert llm.timeout.read == main.OLLAMA_READ_TIMEOUT_S
+    assert llm.max_retries == 0
+    assert str(llm.base_url).rstrip("/").endswith("/v1")
