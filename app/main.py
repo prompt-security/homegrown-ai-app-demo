@@ -455,10 +455,13 @@ _FALLBACK_MODELS = [
 
 # ── Cached model list ─────────────────────────────────────────────────────────
 _model_cache: list[dict] = []
+_model_cache_at: float = 0.0
+MODEL_CACHE_TTL_S = float(os.getenv("MODEL_CACHE_TTL_S", "60"))
 
 
 async def refresh_model_cache() -> list[dict]:
-    global _model_cache, _OLLAMA_MODEL_IDS
+    global _model_cache, _OLLAMA_MODEL_IDS, _model_cache_at
+    _model_cache_at = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             headers = {}
@@ -513,6 +516,13 @@ async def refresh_model_cache() -> list[dict]:
                     added += 1
         if added:
             logger.info("Injected %d discovered model(s) into cache", added)
+    return _model_cache
+
+
+async def _live_models() -> list[dict]:
+    """Model cache, refreshed when empty or older than MODEL_CACHE_TTL_S so newly pulled Ollama models appear."""
+    if not _model_cache or time.monotonic() - _model_cache_at > MODEL_CACHE_TTL_S:
+        await refresh_model_cache()
     return _model_cache
 
 
@@ -958,7 +968,7 @@ async def version():
 
 @app.get("/models")
 async def models(current_user: User = Depends(get_current_user)):
-    live = _model_cache or await refresh_model_cache()
+    live = await _live_models()
     available = live if live else _FALLBACK_MODELS
     allowed = current_user.allowed_models
     if allowed is not None:
@@ -3910,7 +3920,7 @@ class GuestChatRequest(BaseModel):
 
 @app.get("/guest/models")
 async def guest_models():
-    live = _model_cache or await refresh_model_cache()
+    live = await _live_models()
     available = live if live else _FALLBACK_MODELS
     shared_providers = {k for k, v in _SHARED_LLM_KEYS.items() if v}
     enriched = []

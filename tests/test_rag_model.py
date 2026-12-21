@@ -179,3 +179,68 @@ def test_index_html_has_no_gpt4o_rag_gate():
     flow2 = html[html.index("async function ragFlow2Setup"):html.index("async function ragFlow3Setup")]
     assert "gpt-4o" not in flow2
     assert "ragSelectRecommendedModel()" in flow2
+
+
+def _rag_sync_fn(html: str) -> str:
+    start = html.index("function ragSyncPsButtons()")
+    return html[start:html.index("async function _guestRagPsBody", start)]
+
+
+def test_rag_buttons_never_disabled_by_model():
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    sync = _rag_sync_fn(html)
+    assert "const capable = ragCapableModel();" in sync
+    assert "btn.disabled = !capable;" in sync
+    assert "const blocked = on || !_ragF2Ready || !capable;" in sync
+    assert "hint" not in sync.split("ragShowModelWarning")[0].split("const hint")[0]
+    assert ".disabled = hint" not in sync and "!hint" not in sync
+    for banner in ("ragF1ModelWarning", "ragF2ModelWarning"):
+        tag = html[html.index(f'id="{banner}"'):]
+        tag = tag[:tag.index("</div>")]
+        assert "gpt-4o" not in tag and "cloud model" not in tag
+
+
+@pytest.mark.parametrize("model, weak", [
+    ("ollama/qwen3:30b", False),
+    ("ollama/qwen3:14b", False),
+    ("ollama/gemma3:12b", False),
+    ("ollama/gemma3:4b", False),
+    ("gpt-4o-mini", False),
+    ("ollama/gemma3:270m", True),
+    ("ollama/qwen3:0.6b", True),
+    ("ollama/llama3.2:1b", True),
+])
+def test_rag_soft_hint_only_for_tiny_models(model, weak):
+    import re
+
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    m = re.search(r"const RAG_WEAK_MODEL_RE = /(.+)/i;", html)
+    assert m, "RAG_WEAK_MODEL_RE not found"
+    assert bool(re.search(m.group(1), model, re.IGNORECASE)) is weak
+
+
+@pytest.mark.asyncio
+async def test_models_endpoint_picks_up_newly_pulled_ollama_model(client, auth_token):
+    import main
+
+    calls = {"n": 0}
+
+    async def fake_refresh():
+        calls["n"] += 1
+        main._model_cache = [{"id": "ollama/gemma3:270m"}]
+        if calls["n"] > 1:
+            main._model_cache.append({"id": "ollama/qwen3:30b"})
+        main._model_cache_at = main.time.monotonic()
+        return main._model_cache
+
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    with patch.object(main, "refresh_model_cache", side_effect=fake_refresh), \
+         patch.object(main, "_model_cache", []):
+        first = await client.get("/models", headers=headers)
+        ids = [m["id"] for m in first.json()["models"]]
+        assert "ollama/qwen3:30b" not in ids
+
+        main._model_cache_at = main.time.monotonic() - main.MODEL_CACHE_TTL_S - 1
+        second = await client.get("/models", headers=headers)
+        ids = [m["id"] for m in second.json()["models"]]
+        assert "ollama/qwen3:30b" in ids
