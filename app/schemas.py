@@ -38,10 +38,6 @@ PS_BASE_URL_DESCRIPTION = (
     "Prompt Security API base URL. Must be HTTPS, include a public hostname, "
     "and must not target localhost, .local hosts, private IPs, or reserved networks."
 )
-PS_GATEWAY_URL_DESCRIPTION = (
-    "Optional Prompt Security gateway URL. Must be HTTPS, include a public hostname, "
-    "and must not target localhost, .local hosts, private IPs, or reserved networks."
-)
 
 
 class PSTenantCreate(BaseModel):
@@ -52,12 +48,6 @@ class PSTenantCreate(BaseModel):
         pattern=r"^https://",
         examples=["https://api.prompt.security"],
     )
-    gateway_url: Optional[str] = Field(
-        default=None,
-        description=PS_GATEWAY_URL_DESCRIPTION,
-        pattern=r"^https://",
-        examples=["https://gateway.prompt.security/v1"],
-    )
 
 class PSTenantUpdate(BaseModel):
     name: Optional[str] = None
@@ -67,18 +57,11 @@ class PSTenantUpdate(BaseModel):
         pattern=r"^https://",
         examples=["https://api.prompt.security"],
     )
-    gateway_url: Optional[str] = Field(
-        default=None,
-        description=PS_GATEWAY_URL_DESCRIPTION,
-        pattern=r"^https://",
-        examples=["https://gateway.prompt.security/v1"],
-    )
 
 class PSTenantOut(BaseModel):
     id: int
     name: str
     base_url: str
-    gateway_url: Optional[str]
     created_at: datetime
     model_config = {"from_attributes": True}
 
@@ -114,7 +97,6 @@ class UserOut(BaseModel):
     ps_tenant_id: Optional[int]
     ps_tenant: Optional[PSTenantOut]
     ps_configured: bool = False
-    ps_mode: str = "api"
     ps_enabled: bool = True
     llm_key_settings_visible: bool = False
     llm_keys_configured: list[str] = []  # list of providers with keys set, e.g. ["openai","openrouter"]
@@ -127,7 +109,6 @@ class UserOut(BaseModel):
 class PSConfigUpdate(BaseModel):
     ps_tenant_id: Optional[int] = None
     ps_api_key: Optional[str] = None    # plaintext — encrypted server-side
-    ps_mode: Optional[str] = None       # "api" | "gateway"
     ps_enabled: Optional[bool] = None
 
 

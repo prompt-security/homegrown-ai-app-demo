@@ -122,7 +122,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
 .mode-switcher{display:flex;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px;gap:3px;width:fit-content;margin-bottom:20px}
 .mode-btn{padding:7px 22px;border-radius:7px;font-size:13px;font-weight:600;border:none;background:transparent;color:var(--muted);cursor:pointer;transition:all 0.15s;font-family:var(--font)}
 .mode-btn.active{background:var(--accent);color:#fff;box-shadow:0 2px 8px rgba(108,99,255,0.4)}
-.ps-mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
+.ps-mode-grid{display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:22px;max-width:640px}
 .ps-card{background:var(--surface);border:2px solid var(--border);border-radius:14px;padding:22px;transition:border-color 0.2s}
 .ps-card.active-mode{border-color:var(--accent);box-shadow:0 0 0 1px rgba(108,99,255,0.15)}
 .ps-card .ct{font-size:14px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:8px}
@@ -131,7 +131,6 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
 .test-result{margin-top:10px;font-size:12px;padding:8px 10px;border-radius:6px;display:none}
 .test-result.ok{background:rgba(46,204,113,0.1);color:var(--green);display:block}
 .test-result.err{background:rgba(231,76,60,0.1);color:var(--red);display:block}
-.compare-table td:first-child{font-size:12px;font-weight:600;color:var(--muted);width:160px}
 
 /* ── User detail ── */
 #userDetail{display:none}
@@ -332,33 +331,19 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     <!-- ── PS tab ── -->
     <div id="tab-ps" class="tab-panel">
       <div class="ps-mode-grid">
-        <div class="ps-card" id="psApiCard" style="cursor:pointer" onclick="adminSwitchMode('api')">
+        <div class="ps-card active-mode" id="psApiCard">
           <div class="ct">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="var(--accent)"><path d="M8 1L2 3.5V7c0 3.8 2.6 7.3 6 8.2C11.4 14.3 14 10.8 14 7V3.5L8 1z"/></svg>
-            API Mode
-            <span class="badge badge-on" id="apiActiveBadge" style="display:none">Active</span>
+            Prompt Security API
+            <span class="badge badge-on" id="apiActiveBadge">Active</span>
           </div>
           <div class="cd">Your app explicitly calls the PS scan API before and after each LLM call. Full visibility into violations, categories, and risk scores.</div>
           <div class="cf">App → Prompt Security Scan API<br>→ LLM (direct call)<br>→ Prompt Security Scan API<br>→ User</div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn btn-outline btn-sm" onclick="testConnection('api')">Test Connection</button>
+            <button class="btn btn-outline btn-sm" onclick="testConnection()">Test Connection</button>
             <span id="apiStatusTxt" style="font-size:11px;color:var(--muted)">Not tested</span>
           </div>
           <div id="apiTestResult" class="test-result"></div>
-        </div>
-        <div class="ps-card" id="psGwCard" style="cursor:pointer" onclick="adminSwitchMode('gateway')">
-          <div class="ct">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="var(--green)"><rect x="1" y="2" width="14" height="2.5" rx="1"/><rect x="3" y="6.5" width="10" height="2.5" rx="1"/><rect x="5" y="11" width="6" height="2.5" rx="1"/></svg>
-            Gateway Mode
-            <span class="badge badge-on" id="gwActiveBadge" style="display:none">Active</span>
-          </div>
-          <div class="cd">Point your OpenAI client at the Prompt Security Gateway — one URL change. Prompt Security scans all traffic transparently and routes through OpenRouter.</div>
-          <div class="cf">App → Prompt Security Gateway<br>&nbsp;&nbsp;&nbsp;(scans + routes)<br>→ OpenRouter → LLM<br>→ User</div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn btn-outline btn-sm" onclick="testConnection('gw')">Test Connection</button>
-            <span id="gwStatusTxt" style="font-size:11px;color:var(--muted)">Not tested</span>
-          </div>
-          <div id="gwTestResult" class="test-result"></div>
         </div>
       </div>
 
@@ -367,19 +352,6 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
         <div class="chart-box"><h3>Scan Coverage</h3><canvas id="psCoverageChart" height="140"></canvas></div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><h3>Integration Comparison</h3></div>
-        <table class="compare-table">
-          <thead><tr><th></th><th>API Mode</th><th>Gateway Mode</th></tr></thead>
-          <tbody>
-            <tr><td>Violation Details</td><td><span class="badge badge-on">Full — category + score</span></td><td><span class="badge badge-gw">Transparent</span></td></tr>
-            <tr><td>Code Changes</td><td style="color:var(--muted);font-size:12px">~15 lines (scan + handle results)</td><td style="color:var(--muted);font-size:12px">1 line — change base_url</td></tr>
-            <tr><td>LLM Provider</td><td style="color:var(--muted);font-size:12px">Any (OpenAI, Anthropic, Google…)</td><td style="color:var(--muted);font-size:12px">Via OpenRouter</td></tr>
-            <tr><td>Best For</td><td style="color:var(--muted);font-size:12px">Custom logic, granular control</td><td style="color:var(--muted);font-size:12px">Fast adoption, minimal friction</td></tr>
-            <tr><td>Demo Story</td><td style="color:var(--muted);font-size:12px">"We added security to existing code"</td><td style="color:var(--muted);font-size:12px">"One URL change protects everything"</td></tr>
-          </tbody>
-        </table>
-      </div>
     </div>
 
     <!-- ── Users tab ── -->
@@ -902,7 +874,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
                 Each region maps to a Prompt Security instance. Users select their region when setting their PS App ID.
               </div>
               <table>
-                <thead><tr><th>Name</th><th>Base URL</th><th>Gateway URL</th><th>Users</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>Base URL</th><th>Users</th><th></th></tr></thead>
                 <tbody id="tenantTable"></tbody>
               </table>
             </div>
@@ -1156,7 +1128,6 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     <input type="hidden" id="tenantModalId">
     <div class="field"><label>Name</label><input type="text" id="tmName" placeholder="e.g. apsouth"></div>
     <div class="field"><label>Base URL</label><input type="text" id="tmBase" placeholder="https://apsouth.prompt.security"></div>
-    <div class="field"><label>Gateway URL (optional)</label><input type="text" id="tmGw" placeholder="https://apsouth.prompt.security/v1"></div>
     <div class="err-msg" id="tenantModalErr"></div>
     <div class="modal-actions">
       <button class="btn btn-danger btn-sm" id="tenantDeleteBtn" style="display:none;margin-right:auto" onclick="deleteTenant()">Delete</button>
@@ -2559,7 +2530,6 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   let _psStats = null;
 
   async function loadPs() {
-    adminSwitchMode('api');
     const res = await api('/admin/stats');
     if (!res.ok) return;
     _psStats = await res.json();
@@ -2581,18 +2551,9 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     psCoverageChartI = buildDoughnut('psCoverageChart', ['Scanned','Unscanned'], [scanned, unscanned]);
   }
 
-  function adminSwitchMode(mode) {
-    document.getElementById('psApiCard').classList.toggle('active-mode', mode==='api');
-    document.getElementById('psGwCard').classList.toggle('active-mode', mode==='gateway');
-    document.getElementById('apiActiveBadge').style.display = mode==='api' ? '' : 'none';
-    document.getElementById('gwActiveBadge').style.display  = mode==='gateway' ? '' : 'none';
-  }
-
-  async function testConnection(which) {
-    const resultId = which==='api' ? 'apiTestResult' : 'gwTestResult';
-    const statusId = which==='api' ? 'apiStatusTxt'  : 'gwStatusTxt';
-    const resEl = document.getElementById(resultId);
-    const sEl   = document.getElementById(statusId);
+  async function testConnection() {
+    const resEl = document.getElementById('apiTestResult');
+    const sEl   = document.getElementById('apiStatusTxt');
     resEl.className = 'test-result'; resEl.textContent = 'Testing…'; resEl.style.display='block';
     sEl.textContent = 'Testing…'; sEl.style.color = 'var(--muted)';
 
@@ -2735,7 +2696,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
       block:   `<span class="ga-chip ga-chip-block">🚫 Blocked</span>`,
       modify:  `<span class="ga-chip ga-chip-modify">⚠️ Modified</span>`,
       pass:    `<span class="ga-chip ga-chip-pass">✅ Pass</span>`,
-      gateway: `<span class="ga-chip ga-chip-pass">🔀 Gateway</span>`,
+      gateway: `<span class="ga-chip ga-chip-pass">🔀 Gateway (legacy)</span>`,
     };
 
     let totalMsgs = 0, filteredMsgs = 0;
@@ -2917,7 +2878,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
       block:   `<span class="ga-chip ga-chip-block">🚫 Blocked</span>`,
       modify:  `<span class="ga-chip ga-chip-modify">⚠️ Modified</span>`,
       pass:    `<span class="ga-chip ga-chip-pass">✅ Pass</span>`,
-      gateway: `<span class="ga-chip ga-chip-pass">🔀 Gateway</span>`,
+      gateway: `<span class="ga-chip ga-chip-pass">🔀 Gateway (legacy)</span>`,
     };
     recentEl.innerHTML = msgs.length
       ? msgs.map(m => {
@@ -3156,7 +3117,6 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
         <tr>
           <td><strong>${esc(t.name)}</strong></td>
           <td style="font-size:12px;color:var(--muted)">${esc(t.base_url)}</td>
-          <td style="font-size:12px;color:var(--muted)">${t.gateway_url ? esc(t.gateway_url) : '<span style="color:var(--muted)">—</span>'}</td>
           <td>${countMap[t.id]||0}</td>
           <td style="display:flex;gap:6px">
             <button class="btn btn-outline btn-sm" onclick="openTenantModal(${t.id})">Edit</button>
@@ -3176,14 +3136,12 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
       document.getElementById('tenantModalId').value = tenantId;
       document.getElementById('tmName').value = t.name;
       document.getElementById('tmBase').value = t.base_url;
-      document.getElementById('tmGw').value   = t.gateway_url||'';
       document.getElementById('tenantDeleteBtn').style.display = 'block';
     } else {
       document.getElementById('tenantModalTitle').textContent = 'New Prompt Security Region';
       document.getElementById('tenantModalId').value = '';
       document.getElementById('tmName').value = '';
       document.getElementById('tmBase').value = '';
-      document.getElementById('tmGw').value   = '';
       document.getElementById('tenantDeleteBtn').style.display = 'none';
     }
     document.getElementById('tenantBackdrop').classList.add('open');
@@ -3193,7 +3151,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   async function saveTenant() {
     const errEl = document.getElementById('tenantModalErr'); errEl.textContent = '';
     const id   = document.getElementById('tenantModalId').value;
-    const body = { name:document.getElementById('tmName').value.trim(), base_url:document.getElementById('tmBase').value.trim(), gateway_url:document.getElementById('tmGw').value.trim()||null };
+    const body = { name:document.getElementById('tmName').value.trim(), base_url:document.getElementById('tmBase').value.trim() };
     if (!body.name||!body.base_url) { errEl.textContent='Name and Base URL are required.'; return; }
     const res = id
       ? await api(`/admin/ps-tenants/${id}`, { method:'PATCH', body:JSON.stringify(body) })
@@ -3214,7 +3172,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
   async function duplicateTenantInline(id) {
     const t = allTenants.find(x => x.id === id);
     if (!t) return;
-    const body = { name: t.name + ' (copy)', base_url: t.base_url, gateway_url: t.gateway_url || null };
+    const body = { name: t.name + ' (copy)', base_url: t.base_url };
     const res = await api('/admin/ps-tenants', { method: 'POST', body: JSON.stringify(body) });
     if (res.ok) { await loadTenants(); loadConfigChecklist(); }
   }
@@ -3257,7 +3215,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     }
     let imported = 0;
     for (const row of toImport) {
-      const body = { name: row.name.trim(), base_url: row.base_url.trim(), gateway_url: row.gateway_url?.trim() || null };
+      const body = { name: row.name.trim(), base_url: row.base_url.trim() };
       const res = await api('/admin/ps-tenants', { method: 'POST', body: JSON.stringify(body) });
       if (res.ok) imported++;
     }

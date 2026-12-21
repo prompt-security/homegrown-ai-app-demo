@@ -1,8 +1,21 @@
 # Changelog
 
 ## [2026-12-21]
+### Removed
+- Intro modal: the "AI GW Architecture" tab (SaaS / Hybrid / On-Prem gateway diagrams) and its toggle JS — @oritabac
+- Integration Guide: the AI Gateway examples (OpenAI, Azure OpenAI, Ollama via the PS gateway) — @oritabac
+- Gateway mode feature: admin PS tab Gateway card and API-vs-Gateway comparison table, tenant "Gateway URL" field/column (modal, duplicate, import), `[GW]` status chip, gateway LLM routing in `/chat/stream` and `/guest/chat/stream`, `gateway_url` on tenant schemas, `ps_mode` on user schemas, and the unused `_get_llm_key` helper — @oritabac
+- Hidden, unreachable "Prompt Security Integration Code" modal (`#codeViewModal`, API vs Gateway comparison) and its CSS/JS — @oritabac
+
 ### Changed
 - RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
+- Intro modal opens on **API Flow**, now an animated SVG in the architecture-diagram style (zones, PS node, numbered scan/LLM paths, hover tooltips with path highlighting, flow bar) — @oritabac
+- Integration Guide rebuilt from the Prompt Security API docs: Protect Prompt (single and multi-turn), Protect Response, Full Prevention Flow, Policies & Metadata (`policy_name`, `monitor_only`, correlation fields), File Sanitization (`/api/sanitizeFile` upload + poll), Response Format, No-Code & Postman; cURL / Python / Node.js switcher, `[REGION]` / `[APP_ID]` placeholders only — @oritabac
+- Portkey plugin card subtitle "AI Gateway Guardrail" → "Guardrail" — @oritabac
+- Help guide "Configuring Prompt Security" describes API scanning only — @oritabac
+
+### Upgrade notes
+- Users with `ps_mode = 'gateway'` are switched to API scanning by a startup migration (`UPDATE users SET ps_mode = 'api' …`); `PATCH /users/me/ps-config` ignores `ps_mode`; tenant create/update and guest chat ignore legacy `gateway_url` / `mode` fields; open-mode browsers drop `mode` / `gateway_url` from `hgapp_open_ps_config` on load. `ps_tenants.gateway_url` and `users.ps_mode` are kept for rollback safety and will be dropped in a later release. Historical messages with `ps_action = 'gateway'` show as "Gateway (legacy)" in the admin activity log — @oritabac
 
 ## [2026-12-17]
 ### Fixed
