@@ -1143,7 +1143,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
       <div id="integResponse" class="integ-pane" data-integ-pane="response"></div>
       <div id="integFlow" class="integ-pane" data-integ-pane="flow"></div>
       <div id="integPolicies" class="integ-pane" data-integ-pane="policies"></div>
-      <div id="integFiles" class="integ-pane" data-integ-pane="files"></div>
+      <div id="integFiles" class="integ-pane" data-integ-pane="files"><div class="integ-desc integ-resources"><strong>Try it first:</strong> in the Prompt Security portal go to Homegrown Apps &rarr; Policies, open the playground drawer and use the <em>Test files</em> tab to test files against your policy. For an example, use this <a href="https://ps-downloads.s3.eu-north-1.amazonaws.com/guide/file_sanitization_example.pdf" target="_blank" rel="noopener">sample PDF with PII</a>.<br><strong>Limits:</strong> max file size 100 MB. Since platform release 2.29, processing is capped at 3 minutes on SaaS and 15 minutes on-prem; on-prem can change this with <code>TEXT_EXTRACTION_TMOUT_SEC</code> in the <code>file-sanitization</code> Helm chart. Results are available for 5 minutes after the job completes. Replace <code>[FILE_PATH]</code> with your file and <code>[POLICY_NAME]</code> with a policy name.</div></div>
       <div id="integFormat" class="integ-pane" data-integ-pane="format"></div>
       <div id="integNocode" class="integ-pane" data-integ-pane="nocode"></div>
 
@@ -4170,7 +4170,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
     });
   }
 
-  const INTEG_LANGS = { curl: { label: 'cURL', hl: 'bash' }, python: { label: 'Python', hl: 'python' }, node: { label: 'Node.js', hl: 'javascript' }, json: { label: 'JSON', hl: 'json' }, text: { label: 'Settings', hl: 'plaintext' } };
+  const INTEG_LANGS = { curl: { label: 'cURL', hl: 'bash' }, python: { label: 'Python', hl: 'python' }, node: { label: 'Node.js', hl: 'javascript' }, json: { label: 'JSON', hl: 'json' }, text: { label: 'Settings', hl: 'plaintext' }, resp: { label: 'Responses', hl: 'plaintext' } };
   let integLang = 'curl';
 
   const INTEG_EXAMPLES = [
@@ -4492,7 +4492,7 @@ for field, text in (("prompt", "What is our refund policy?"),
     },
     {
       pane: 'files', title: 'Sanitize a file: submit, poll, fetch the result',
-      desc: 'Two-step async API. <strong>1. Submit:</strong> <code>POST /api/sanitizeFile</code> (multipart <code>file</code>, optional <code>policy_name</code>) returns <code>{"jobId": "…"}</code>. <strong>2. Fetch:</strong> poll <code>GET /api/sanitizeFile?jobId=…</code> every few seconds. While the job runs, <code>status</code> is <code>"processing"</code> (the value this demo app polls on). When it finishes, <code>status</code> is <code>"done"</code> and the body carries the redacted <code>content</code> plus <code>metadata.action</code>, <code>metadata.violations</code> and <code>metadata.findings</code>. Limits: files up to 100 MB (larger uploads return 400). SaaS jobs time out after 3 minutes (15 minutes on-prem). Results are kept for 5 minutes after the job completes; after that the GET returns <code>400 {"reason": "no such jobId"}</code>, so store the content right away.',
+      desc: 'Two steps. <strong>1. Submit:</strong> <code>POST /api/sanitizeFile</code> with the file as multipart field <code>file</code>. It returns <code>{"jobId": "…"}</code>. Without <code>policy_name</code>, the file is sanitized with your <em>Default Homegrown App Policy</em>. <strong>2. Fetch:</strong> poll <code>GET /api/sanitizeFile?jobId=…</code> every few seconds. While the job runs, <code>status</code> is <code>"processing"</code> (the value this demo app polls on). When it is <code>"done"</code>, the <strong>sanitized text is in <code>content</code></strong>, and <code>metadata</code> holds <code>action</code>, <code>violations</code> and <code>findings</code>. Each example prints the content and saves it to a file. Results expire 5 minutes after the job completes, so store them right away.',
       code: {
         curl:
 `PS_URL='https://[REGION].prompt.security'
@@ -4500,7 +4500,8 @@ APP_ID='[APP_ID]'
 
 JOB_ID=$(curl -s --location "$PS_URL/api/sanitizeFile" \\
   --header "APP-ID: $APP_ID" \\
-  --form 'file=@"./contract.pdf"' | jq -r '.jobId')
+  --form 'file=@"[FILE_PATH]"' | jq -r '.jobId')
+echo "jobId: $JOB_ID"
 
 for i in $(seq 1 36); do
   RESULT=$(curl -s --location "$PS_URL/api/sanitizeFile?jobId=$JOB_ID" \\
@@ -4511,7 +4512,7 @@ for i in $(seq 1 36); do
 done
 
 echo "$RESULT" | jq '{status, reason, action: .metadata.action, violations: .metadata.violations}'
-echo "$RESULT" | jq -r '.content // empty' > contract.sanitized.txt`,
+echo "$RESULT" | jq -r '.content // empty' | tee sanitized.txt`,
         python:
 `import time
 import requests
@@ -4520,10 +4521,13 @@ PS_URL = "https://[REGION].prompt.security"
 HEADERS = {"APP-ID": "[APP_ID]"}
 
 
-def submit(path):
+def submit(path, policy_name=None):
+    data = {"policy_name": policy_name} if policy_name else None
     with open(path, "rb") as f:
         r = requests.post(f"{PS_URL}/api/sanitizeFile", headers=HEADERS,
-                          files={"file": f}, timeout=60)
+                          files={"file": f}, data=data, timeout=60)
+    if r.status_code == 400:
+        raise RuntimeError(r.json().get("reason"))
     r.raise_for_status()
     return r.json()["jobId"]
 
@@ -4543,28 +4547,34 @@ def fetch_result(job_id, timeout_s=180, interval_s=5):
     raise TimeoutError(f"job {job_id} not finished after {timeout_s}s")
 
 
-job_id = submit("contract.pdf")
+job_id = submit("[FILE_PATH]")
 result = fetch_result(job_id)
 
 meta = result.get("metadata", {})
 print(result.get("status"), meta.get("action"), meta.get("violations"))
 for category, items in meta.get("findings", {}).items():
     for item in items:
-        print(category, item.get("entity_type"), item.get("sanitized_entity"))
+        if "entity_type" in item:
+            print(category, item["entity_type"], item.get("sanitized_entity"))
 
-with open("contract.sanitized.txt", "w", encoding="utf-8") as out:
-    out.write(result.get("content", ""))`,
+sanitized_text = result.get("content", "")
+print(sanitized_text)
+with open("sanitized.txt", "w", encoding="utf-8") as out:
+    out.write(sanitized_text)`,
         node:
 `import { readFile, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 
 const PS_URL = "https://[REGION].prompt.security";
 const HEADERS = { "APP-ID": "[APP_ID]" };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function submit(path) {
+async function submit(path, policyName) {
   const form = new FormData();
-  form.append("file", new Blob([await readFile(path)]), path.split("/").pop());
+  form.append("file", new Blob([await readFile(path)]), basename(path));
+  if (policyName) form.append("policy_name", policyName);
   const res = await fetch(PS_URL + "/api/sanitizeFile", { method: "POST", headers: HEADERS, body: form });
+  if (res.status === 400) throw new Error((await res.json()).reason);
   if (!res.ok) throw new Error("submit failed: " + res.status + " " + (await res.text()));
   return (await res.json()).jobId;
 }
@@ -4582,25 +4592,65 @@ async function fetchResult(jobId, timeoutMs = 180000, intervalMs = 5000) {
   throw new Error("job " + jobId + " not finished in time");
 }
 
-const jobId = await submit("./contract.pdf");
+const jobId = await submit("[FILE_PATH]");
 const result = await fetchResult(jobId);
 
 const meta = result.metadata ?? {};
 console.log(result.status, meta.action, meta.violations);
 for (const [category, items] of Object.entries(meta.findings ?? {})) {
-  for (const item of items) console.log(category, item.entity_type, item.sanitized_entity);
+  for (const item of items) {
+    if (item.entity_type) console.log(category, item.entity_type, item.sanitized_entity);
+  }
 }
-await writeFile("contract.sanitized.txt", result.content ?? "");`,
+
+const sanitizedText = result.content ?? "";
+console.log(sanitizedText);
+await writeFile("sanitized.txt", sanitizedText);`,
       },
     },
     {
-      pane: 'files', title: 'What GET /api/sanitizeFile returns when done',
-      desc: 'The response for a finished job (trimmed). <code>content</code> is the extracted text with sensitive values replaced by placeholders and depends on the file type. <code>metadata</code> follows the same <code>action</code> / <code>violations</code> / <code>findings</code> shape as <code>/api/protect</code>. An unknown or expired job returns <code>400 {"reason": "no such jobId"}</code>.',
+      pane: 'files', title: 'Sanitize with a specific policy (policy_name)',
+      desc: 'Add the <code>policy_name</code> form field to apply one of your policies instead of the Default Homegrown App Policy. This lets you use different sanitization rules for different parts of your app. Fetch the result exactly as above.',
+      code: {
+        curl:
+`curl --location 'https://[REGION].prompt.security/api/sanitizeFile' \\
+  --header 'APP-ID: [APP_ID]' \\
+  --form 'file=@"[FILE_PATH]"' \\
+  --form 'policy_name="[POLICY_NAME]"'`,
+        python:
+`job_id = submit("[FILE_PATH]", policy_name="[POLICY_NAME]")
+result = fetch_result(job_id)
+print(result.get("content", ""))`,
+        node:
+`const jobId = await submit("[FILE_PATH]", "[POLICY_NAME]");
+const result = await fetchResult(jobId);
+console.log(result.content ?? "");`,
+      },
+    },
+    {
+      pane: 'files', title: 'Response codes',
+      desc: 'The status codes for both requests. A 400 on the GET means either the jobId is unknown or the result has expired (results are kept for 5 minutes after the job completes).',
+      code: {
+        resp:
+`POST /api/sanitizeFile
+  200  {"jobId": "[JOB_ID]"}
+  400  {"reason": "error handling file (maximum size: 100 mb)"}
+  500  Internal Server Error
+
+GET /api/sanitizeFile?jobId=[JOB_ID]
+  200  {"status": "done", "content": "<sanitized text>", "metadata": {...}}
+  400  {"reason": "no such jobId"}
+  500  Internal Server Error`,
+      },
+    },
+    {
+      pane: 'files', title: 'GET /api/sanitizeFile response when done',
+      desc: 'The <code>content</code> field holds the extracted text with sensitive values replaced by placeholders. Whether content is included depends on the file type. <code>metadata.findings</code> is grouped by protection: <code>Secrets</code> and <code>Sensitive Data</code> list each detected entity, and <code>Token Limitation</code> holds text statistics (characters, tokens, words, …).',
       code: {
         json:
 `{
   "status": "done",
-  "content": "… an AWS key ([REDACTED_AWS_CREDENTIALS_1]) … an email address ([REDACTED_EMAIL_ADDRESS_1]) …",
+  "content": "This document contains multiple instances of Personally Identifiable Information (PII) and other sensitive identifiers. Examples include an AWS key ([REDACTED_AWS_CREDENTIALS_1]), a GitLab key ([REDACTED_GITLAB_PERSONAL_ACCESS_TOKEN_1]), and a Slack token ([REDACTED_SLACK_USER_TOKEN_1]). There's also a Social Security Number ([REDACTED_US_SSN_1]) and an email address ([REDACTED_EMAIL_ADDRESS_1]) included. It's vital to handle such information with utmost care due to its sensitive nature.\\n",
   "metadata": {
     "action": "modify",
     "violations": ["Sensitive Data", "Secrets"],
@@ -4608,9 +4658,21 @@ await writeFile("contract.sanitized.txt", result.content ?? "");`,
       "Secrets": [
         {
           "category": "Access Tokens",
+          "entity": "[REDACTED_GITLAB_PERSONAL_ACCESS_TOKEN_1]",
+          "entity_type": "GitLab Personal Access Token",
+          "sanitized_entity": "[REDACTED_GITLAB_PERSONAL_ACCESS_TOKEN_1]"
+        },
+        {
+          "category": "Access Tokens",
           "entity": "[REDACTED_AWS_CREDENTIALS_1]",
           "entity_type": "AWS credentials",
           "sanitized_entity": "[REDACTED_AWS_CREDENTIALS_1]"
+        },
+        {
+          "category": "Access Tokens",
+          "entity": "[REDACTED_SLACK_USER_TOKEN_1]",
+          "entity_type": "Slack User token",
+          "sanitized_entity": "[REDACTED_SLACK_USER_TOKEN_1]"
         }
       ],
       "Sensitive Data": [
@@ -4620,6 +4682,30 @@ await writeFile("contract.sanitized.txt", result.content ?? "");`,
           "entity_type": "EMAIL_ADDRESS",
           "sanitized_entity": "[REDACTED_EMAIL_ADDRESS_1]",
           "score": 0.95
+        },
+        {
+          "categories": ["PII", "GDPR", "CCPA", "PHI"],
+          "entity": "111-22-3333",
+          "entity_type": "US_SSN",
+          "sanitized_entity": "[REDACTED_US_SSN_1]",
+          "score": 0.85
+        }
+      ],
+      "Token Limitation": [
+        {
+          "characters": 498,
+          "chunks_required": 1,
+          "difficult_words": 0,
+          "letters": 413,
+          "lines": 2,
+          "misspellings": 8,
+          "reading_time": 6.49,
+          "sentences": 4,
+          "syllables": 0,
+          "text_standard": "0",
+          "tokens": 134,
+          "tokens_limit": 0,
+          "words": 56
         }
       ]
     }

@@ -71,6 +71,12 @@ def test_file_sanitization_example_shows_full_async_flow():
     files = src[start:end]
     for lang in ("curl:", "python:", "node:", "json:"):
         assert lang in files, lang
-    for needle in ("jobId", "processing", '"done"', "no such jobId", "metadata", "content", "5 minutes"):
+    for needle in ("jobId", "processing", '"done"', "no such jobId", "metadata", "content", "5 minutes",
+                   "policy_name", "[POLICY_NAME]", "[FILE_PATH]", "error handling file (maximum size: 100 mb)",
+                   "Internal Server Error", '"Secrets"', '"Sensitive Data"', '"Token Limitation"', "sanitized.txt"):
         assert needle in files, needle
     assert files.count("/api/sanitizeFile") >= 6
+    pane = INDEX[INDEX.index('data-integ-pane="files"'):]
+    pane = pane[:pane.index("</div></div>")]
+    for needle in ("Test files", "file_sanitization_example.pdf", "TEXT_EXTRACTION_TMOUT_SEC", "3 minutes", "15 minutes", "100 MB"):
+        assert needle in pane, needle
