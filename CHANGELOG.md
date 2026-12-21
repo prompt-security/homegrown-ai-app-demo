@@ -3,7 +3,7 @@
 ## [2026-12-21]
 ### Changed
 - RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
-- RAG demo panel: on top of the any-model buttons above, tiny local models get a soft hint in the same warning box (the "Select a model" message still shows when no model is selected), and Flow 1 / Flow 2 setup switch the picker to the RAG demo model when it is available — @oritabac
+- RAG demo panel: on top of the any-model buttons above, Flow 1 / Flow 2 setup switch the picker to the RAG demo model when it is available — @oritabac
 - New RAG demo model setting: `rag_model` (Admin → Settings → Ollama → RAG Demo Model, returned by `GET /app/settings`) with env default `RAG_DEFAULT_MODEL=ollama/qwen3:30b`; Flow 1 and Flow 2 setup switch the picker to it when available (skipped when a fixed model is set) — @oritabac
 - `docker-compose.yml` passes `OLLAMA_BASE_URL` and `RAG_DEFAULT_MODEL` through to the app (and `OLLAMA_BASE_URL` to LiteLLM) so a host or remote Ollama can be used without editing the file — @oritabac
 
@@ -12,7 +12,7 @@
 - Open-mode (guest) chat now includes the RAG knowledge base in the system prompt, same as user-mode chat; previously guest chat ignored loaded RAG documents — @oritabac
 - Open-mode (guest) chat with an `ollama/` model keeps the direct Ollama path added on 2026-12-17, but now uses the shared Ollama client with a finite timeout instead of `timeout=None` — @oritabac
 - Model dropdown now picks up newly pulled Ollama models without an app restart: `/models` and `/guest/models` refresh the model cache when it is older than `MODEL_CACHE_TTL_S` (default 60 s); previously the list was fixed at startup, so `ollama/qwen3:30b` pulled later never appeared — @oritabac
-- RAG soft hint now only shows for tiny models (≤1B, e.g. `gemma3:270m`, `qwen3:0.6b`, `llama3.2:1b`); `qwen3:30b`, `gemma3:12b` and `gemma3:4b` never get a warning and RAG buttons are never disabled by which model is picked (only the existing no-model state disables them) — @oritabac
+- RAG demo Flow 1 and Flow 2 show an informational notice when the active model is not `qwen3:30b` ("Tested with qwen3:30b. Results may vary with <model>: not all models follow injection or leak instructions."); no notice for `qwen3:30b` (any Ollama host). The notice shares the warning box with the existing "Select a model" message, which still shows (and still disables the buttons) when no model is selected; the notice itself never disables a button. Replaces the earlier tiny-model hint — @oritabac
 
 ## [2026-12-17]
 ### Fixed

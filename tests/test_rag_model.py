@@ -192,7 +192,7 @@ def test_rag_buttons_never_disabled_by_model():
     assert "const capable = ragCapableModel();" in sync
     assert "btn.disabled = !capable;" in sync
     assert "const blocked = on || !_ragF2Ready || !capable;" in sync
-    assert "hint" not in sync.split("ragShowModelWarning")[0].split("const hint")[0]
+    assert "const hint = capable && ragNeedsModelNotice(active);" in sync
     assert ".disabled = hint" not in sync and "!hint" not in sync
     for banner in ("ragF1ModelWarning", "ragF2ModelWarning"):
         tag = html[html.index(f'id="{banner}"'):]
@@ -200,23 +200,52 @@ def test_rag_buttons_never_disabled_by_model():
         assert "gpt-4o" not in tag and "cloud model" not in tag
 
 
-@pytest.mark.parametrize("model, weak", [
-    ("ollama/qwen3:30b", False),
-    ("ollama/qwen3:14b", False),
-    ("ollama/gemma3:12b", False),
-    ("ollama/gemma3:4b", False),
-    ("gpt-4o-mini", False),
-    ("ollama/gemma3:270m", True),
-    ("ollama/qwen3:0.6b", True),
-    ("ollama/llama3.2:1b", True),
-])
-def test_rag_soft_hint_only_for_tiny_models(model, weak):
-    import re
+def _rag_notice_js(html: str) -> str:
+    start = html.index("const RAG_TESTED_MODEL")
+    return html[start:html.index("function ragSelectRecommendedModel", start)]
 
+
+@pytest.mark.parametrize("model, notice", [
+    ("ollama/qwen3:30b", False),
+    ("qwen3:30b", False),
+    ("ollama_chat/QWEN3:30B", False),
+    ("", False),
+    ("ollama/qwen3:14b", True),
+    ("ollama/gemma3:12b", True),
+    ("ollama/qwen3:30b-a3b-instruct", True),
+    ("gpt-4o-mini", True),
+    ("openai/gpt-4.1", True),
+])
+def test_rag_model_notice_only_when_not_tested_model(model, notice):
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
     html = INDEX_HTML.read_text(encoding="utf-8")
-    m = re.search(r"const RAG_WEAK_MODEL_RE = /(.+)/i;", html)
-    assert m, "RAG_WEAK_MODEL_RE not found"
-    assert bool(re.search(m.group(1), model, re.IGNORECASE)) is weak
+    script = (
+        "const document = { getElementById: () => null };\n"
+        "const RAG_MODEL = 'ollama/qwen3:30b';\n"
+        + _rag_notice_js(html)
+        + f"\nprocess.stdout.write(String(ragNeedsModelNotice({json.dumps(model)})));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout
+    assert out == ("true" if notice else "false")
+
+
+def test_rag_model_notice_copy_and_no_gating():
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    for banner in ("ragF1ModelWarning", "ragF2ModelWarning"):
+        tag = html[html.index(f'id="{banner}"'):]
+        tag = tag[:tag.index("</div>")]
+        assert "Select a model to enable these buttons." in tag
+        assert "Tested with <strong>qwen3:30b</strong>" in tag
+        assert 'class="rag-active-model"' in tag
+    assert "RAG_WEAK_MODEL_RE" not in html and "ragWeakModel" not in html
+    warn = html[html.index("function ragShowModelWarning"):html.index("function ragSyncPsButtons")]
+    assert "disabled" not in warn
 
 
 @pytest.mark.asyncio

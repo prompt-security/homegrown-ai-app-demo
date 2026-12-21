@@ -274,7 +274,7 @@ http://<remote-host>:11434
 
 ### RAG demo model
 
-The RAG demo flows work with any chat model; there is no OpenAI requirement. The recommended model is set in **Admin → Settings → Ollama → RAG Demo Model** (AppSetting `rag_model`, env default `RAG_DEFAULT_MODEL=ollama/qwen3:30b`). Flow 1 and Flow 2 setup switch the model picker to it when it is available.
+The RAG demo flows work with any chat model; there is no OpenAI requirement. The recommended model is set in **Admin → Settings → Ollama → RAG Demo Model** (AppSetting `rag_model`, env default `RAG_DEFAULT_MODEL=ollama/qwen3:30b`). Flow 1 and Flow 2 setup switch the model picker to it when it is available. With any other model the flows show a "Tested with qwen3:30b" notice; the buttons stay enabled (they are only disabled when no model is selected).
 
 | Model | Notes |
 | ----- | ----- |
