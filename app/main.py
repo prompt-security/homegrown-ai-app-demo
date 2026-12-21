@@ -20,7 +20,6 @@ from typing import Optional
 from urllib.parse import urlparse, urlunparse
 
 import httpx
-import openai
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
@@ -270,19 +269,6 @@ def _model_meta(model_id: str) -> dict:
         "provider": {"openai": "OpenAI", "anthropic": "Anthropic", "google": "Google", "perplexity": "Perplexity", "openrouter": "OpenRouter"}[provider],
         "requires_key": "openrouter" if is_free else provider,
     }
-
-
-def _get_llm_key(user: User, model_id: str) -> str:
-    """Returns the best available API key for model_id: per-user → shared .env → empty."""
-    provider = _detect_provider(model_id)
-    if user.llm_api_keys_enc:
-        try:
-            keys = json.loads(decrypt(user.llm_api_keys_enc))
-            if keys.get(provider):
-                return keys[provider]
-        except Exception:
-            pass
-    return _SHARED_LLM_KEYS.get(provider, "")
 
 
 def _guest_llm_client(model_id: str):
@@ -605,6 +591,7 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE messages ADD COLUMN IF NOT EXISTS total_tokens INTEGER",
             "ALTER TABLE audit_events ALTER COLUMN detail TYPE TEXT",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE",
+            "UPDATE users SET ps_mode = 'api' WHERE ps_mode IS NULL OR ps_mode <> 'api'",
         ]:
             try:
                 await conn.execute(text(sql))
@@ -1038,8 +1025,8 @@ async def update_my_ps_config(
     if body.ps_api_key is not None:
         current_user.ps_api_key_enc = encrypt(body.ps_api_key) if body.ps_api_key else None
 
-    if body.ps_mode in ("api", "gateway"):
-        current_user.ps_mode = body.ps_mode
+    if current_user.ps_mode != "api":
+        current_user.ps_mode = "api"
 
     if body.ps_enabled is not None:
         current_user.ps_enabled = body.ps_enabled
@@ -1048,7 +1035,6 @@ async def update_my_ps_config(
     await db.refresh(current_user, ["ps_tenant"])
     parts = []
     if body.ps_api_key is not None: parts.append("App ID updated")
-    if body.ps_mode in ("api", "gateway"): parts.append(f"mode={body.ps_mode}")
     if body.ps_enabled is not None: parts.append(f"enabled={body.ps_enabled}")
     if body.ps_tenant_id is not None: parts.append(f"tenant_id={body.ps_tenant_id}")
     await _log_audit(db, current_user.id, current_user.email, "ps_config_changed", "; ".join(parts) or None)
@@ -1183,7 +1169,7 @@ async def admin_create_ps_tenant(
     existing = await db.scalar(select(PSTenant).where(PSTenant.name == body.name))
     if existing:
         raise HTTPException(status_code=409, detail="Tenant name already exists")
-    tenant = PSTenant(name=body.name, base_url=body.base_url, gateway_url=body.gateway_url)
+    tenant = PSTenant(name=body.name, base_url=body.base_url)
     db.add(tenant)
     await db.commit()
     await db.refresh(tenant)
@@ -1205,8 +1191,6 @@ async def admin_update_ps_tenant(
         tenant.name = body.name
     if body.base_url is not None:
         tenant.base_url = body.base_url
-    if body.gateway_url is not None:
-        tenant.gateway_url = body.gateway_url
     await db.commit()
     await db.refresh(tenant)
     await _log_audit(db, admin.id, admin.email, "tenant_updated", f"{tenant.name}")
@@ -1790,12 +1774,8 @@ async def chat_stream(
         db.add(session)
         await db.commit()
 
-    # ── Per-user PS client / mode ─────────────────────────────────────────────
-    ps_mode        = current_user.ps_mode or "api"
+    # ── Per-user PS client ───────────────────────────────────────────────────
     ps_client: Optional[PromptSecurityClient] = None
-    ps_gw_client: Optional[AsyncOpenAI] = None    # gateway-mode LLM client (OpenAI-compat providers)
-    ps_gw_gemini: Optional[dict]        = None    # gateway-mode config for Gemini (native path)
-    ps_gw_anthropic: Optional[dict]     = None    # gateway-mode config for Anthropic (native path)
 
     if current_user.ps_enabled and current_user.ps_tenant and current_user.ps_api_key_enc:
         try:
@@ -1805,38 +1785,10 @@ async def chat_stream(
             ps_app_id = None
         if ps_app_id:
             try:
-                if ps_mode == "api":
-                    ps_client = PromptSecurityClient(
-                        base_url=current_user.ps_tenant.base_url,
-                        app_id=ps_app_id,
-                    )
-                elif ps_mode == "gateway" and current_user.ps_tenant.gateway_url:
-                    llm_key = _get_llm_key(current_user, model)
-                    gw_host = current_user.ps_tenant.gateway_url.rstrip('/')
-                    gw_base = gw_host if gw_host.endswith('/v1') else gw_host + '/v1'
-                    logger.info("PS gateway init for %s → %s model=%s (llm_key set: %s)",
-                                current_user.email, gw_base, model, bool(llm_key))
-                    ps_root = gw_host[:-3] if gw_host.endswith('/v1') else gw_host
-                    if llm_key:
-                        if model.startswith('gemini-'):
-                            gemini_url = f"{ps_root}/v1beta/models/{model}:generateContent"
-                            logger.info("PS Gemini gateway URL → %s", gemini_url)
-                            ps_gw_gemini = {'url': gemini_url, 'llm_key': llm_key}
-                        elif model.startswith('claude-'):
-                            anthropic_url = f"{ps_root}/v1/messages"
-                            logger.info("PS Anthropic gateway URL → %s model=%s", anthropic_url, model)
-                            ps_gw_anthropic = {'url': anthropic_url, 'llm_key': llm_key, 'model': model}
-                        else:
-                            # PS routes OpenAI/Perplexity via LLM API key alone (OpenAI-compat)
-                            logger.info("PS gateway base_url → %s model=%s", gw_base, model)
-                            ps_gw_client = AsyncOpenAI(
-                                api_key=llm_key,
-                                base_url=gw_base,
-                                timeout=30.0,
-                                default_headers={"ps-user": current_user.email},
-                            )
-                    else:
-                        logger.warning("Gateway mode: no LLM key for %s — PS gateway requires the provider API key", current_user.email)
+                ps_client = PromptSecurityClient(
+                    base_url=current_user.ps_tenant.base_url,
+                    app_id=ps_app_id,
+                )
             except Exception as e:
                 logger.warning("Could not init PS client for %s: %s", current_user.email, e)
 
@@ -1870,193 +1822,6 @@ async def chat_stream(
         payload = [{"role": "system", "content": system_prompt}] + [
             {"role": m.role, "content": _build_content(m)} for m in msgs
         ]
-
-        # ── Gateway mode: route through PS proxy, skip explicit scanning ───────
-        if ps_gw_gemini and not skip_ps:
-            system_parts, contents = [], []
-            for msg in payload:
-                role = msg.get('role', 'user')
-                content = msg.get('content', '')
-                if isinstance(content, list):
-                    content = ' '.join(p.get('text', '') for p in content if isinstance(p, dict))
-                if role == 'system':
-                    system_parts.append({"text": content})
-                else:
-                    contents.append({"role": "user" if role == "user" else "model",
-                                     "parts": [{"text": content}]})
-            gemini_body: dict = {"contents": contents}
-            if system_parts:
-                gemini_body["system_instruction"] = {"parts": system_parts}
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as hclient:
-                    resp = await hclient.post(ps_gw_gemini['url'],
-                        headers={
-                            "Content-Type": "application/json",
-                            "x-goog-api-key": ps_gw_gemini['llm_key'],
-                            "ps-user": current_user.email,
-                        },
-                        json=gemini_body,
-                    )
-                    if resp.status_code != 200:
-                        raise Exception(f"Gemini gateway {resp.status_code}: {resp.text[:300]}")
-                    data = resp.json()
-                    text = data['candidates'][0]['content']['parts'][0].get('text', '')
-                    if text:
-                        reply = text
-                        yield f"data: {json.dumps({'type': 'token', 'content': text})}\n\n"
-            except Exception as e:
-                detail = f"Gateway error: {e}"
-                logger.error(detail)
-                yield f"data: {json.dumps({'type': 'error', 'detail': detail})}\n\n"
-                return
-            resp_ms = round((time.monotonic() - t0) * 1000)
-            await _log_msg(db, session_id, current_user.id, "assistant", reply, model,
-                           ps_scanned=True, ps_action="pass", response_ms=resp_ms)
-            today_used = used_today + 1
-            yield f"data: {json.dumps({'type': 'done', 'model': model, 'session_id': session_id, 'ps_scanned': True, 'ps_action': 'gateway', 'ps_violations': [], 'messages_today': today_used, 'daily_limit': current_user.daily_message_limit, 'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0})}\n\n"
-            return
-
-        if ps_gw_anthropic and not skip_ps:
-            anthropic_messages = []
-            system_text = ""
-            for msg in payload:
-                role = msg.get('role', 'user')
-                content = msg.get('content', '')
-                if isinstance(content, list):
-                    content = ' '.join(p.get('text', '') for p in content if isinstance(p, dict))
-                if role == 'system':
-                    system_text = content
-                else:
-                    anthropic_messages.append({"role": role, "content": content})
-            anthropic_body: dict = {
-                "model": ps_gw_anthropic['model'],
-                "messages": anthropic_messages,
-                "max_tokens": 1024,
-                "stream": True,
-            }
-            if system_text:
-                anthropic_body["system"] = system_text
-            try:
-                async with httpx.AsyncClient(timeout=30.0) as hclient:
-                    async with hclient.stream('POST', ps_gw_anthropic['url'],
-                        headers={
-                            "Content-Type": "application/json",
-                            "x-api-key": ps_gw_anthropic['llm_key'],
-                            "anthropic-version": "2023-06-01",
-                            "ps-user": current_user.email,
-                        },
-                        json=anthropic_body,
-                    ) as resp:
-                        if resp.status_code != 200:
-                            body_bytes = await resp.aread()
-                            raise Exception(f"Anthropic gateway {resp.status_code}: {body_bytes[:300]}")
-                        async for line in resp.aiter_lines():
-                            if await http_request.is_disconnected():
-                                logger.info(
-                                    "Client disconnected — aborting Anthropic gateway stream (user=%s)",
-                                    current_user.email,
-                                )
-                                return
-                            if not line.startswith('data: '):
-                                continue
-                            data_str = line[6:]
-                            try:
-                                event = json.loads(data_str)
-                            except json.JSONDecodeError:
-                                continue
-                            etype = event.get('type')
-                            if etype == 'content_block_delta':
-                                delta = event.get('delta', {})
-                                if delta.get('type') == 'text_delta':
-                                    text = delta.get('text', '')
-                                    if text:
-                                        reply += text
-                                        yield f"data: {json.dumps({'type': 'token', 'content': text})}\n\n"
-                            elif etype == 'message_start':
-                                u = event.get('message', {}).get('usage', {})
-                                prompt_tokens = u.get('input_tokens', 0)
-                            elif etype == 'message_delta':
-                                u = event.get('usage', {})
-                                completion_tokens = u.get('output_tokens', 0)
-            except Exception as e:
-                detail = f"Anthropic gateway error: {e}"
-                logger.error(detail)
-                yield f"data: {json.dumps({'type': 'error', 'detail': detail})}\n\n"
-                return
-            resp_ms = round((time.monotonic() - t0) * 1000)
-            prompt_tokens = prompt_tokens or estimate_message_tokens(payload, model=model)
-            completion_tokens = completion_tokens or estimate_text_tokens(reply, model=model)
-            total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
-            await _log_msg(db, session_id, current_user.id, "assistant", reply, model,
-                           ps_scanned=True, ps_action="pass", response_ms=resp_ms)
-            today_used = used_today + 1
-            yield f"data: {json.dumps({'type': 'done', 'model': model, 'session_id': session_id, 'ps_scanned': True, 'ps_action': 'gateway', 'ps_violations': [], 'messages_today': today_used, 'daily_limit': current_user.daily_message_limit, 'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens, 'total_tokens': total_tokens})}\n\n"
-            return
-
-        if ps_gw_client and not skip_ps:
-            try:
-                prompt_tokens = estimate_message_tokens(payload, model=model)
-                stream = await ps_gw_client.chat.completions.create(
-                    model=model, messages=payload, stream=True
-                )
-                async for chunk in stream:
-                    if await http_request.is_disconnected():
-                        logger.info(
-                            "Client disconnected — aborting PS gateway stream (user=%s)",
-                            current_user.email,
-                        )
-                        return
-                    if getattr(chunk, "usage", None):
-                        prompt_tokens = getattr(chunk.usage, "prompt_tokens", prompt_tokens)
-                        completion_tokens = getattr(chunk.usage, "completion_tokens", completion_tokens)
-                        total_tokens = getattr(chunk.usage, "total_tokens", total_tokens)
-                    if chunk.choices and chunk.choices[0].delta.content:
-                        token = chunk.choices[0].delta.content
-                        reply += token
-                        yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
-            except openai.BadRequestError as e:
-                body = str(e).lower()
-                logger.error("PS gateway 400 error: %s", e)
-                # Only treat as a PS policy block if the body explicitly says so
-                if "block" in body or "policy" in body or "violat" in body or "denied" in body:
-                    await _log_msg(db, session_id, current_user.id, "assistant", "", model,
-                                   ps_scanned=True, ps_blocked=True, ps_action="block")
-                    yield f"data: {json.dumps({'type': 'blocked', 'action': 'block', 'violations': []})}\n\n"
-                else:
-                    detail = f"Gateway config error (400): {e}"
-                    logger.error(detail)
-                    yield f"data: {json.dumps({'type': 'error', 'detail': detail})}\n\n"
-                return
-            except openai.AuthenticationError as e:
-                detail = f"Gateway auth failed — check PS App ID: {e}"
-                logger.error(detail)
-                yield f"data: {json.dumps({'type': 'error', 'detail': detail})}\n\n"
-                return
-            except openai.PermissionDeniedError as e:
-                body = str(e).lower()
-                logger.error("PS gateway 403: %s", e)
-                if "block" in body or "policy" in body or "violat" in body:
-                    await _log_msg(db, session_id, current_user.id, "assistant", "", model,
-                                   ps_scanned=True, ps_blocked=True, ps_action="block")
-                    yield f"data: {json.dumps({'type': 'blocked', 'action': 'block', 'violations': []})}\n\n"
-                else:
-                    yield f"data: {json.dumps({'type': 'error', 'detail': f'Gateway permission denied: {e}'})}\n\n"
-                return
-            except Exception as e:
-                detail = f"Gateway error: {e}"
-                logger.error(detail)
-                yield f"data: {json.dumps({'type': 'error', 'detail': detail})}\n\n"
-                return
-
-            resp_ms = round((time.monotonic() - t0) * 1000)
-            completion_tokens = completion_tokens or estimate_text_tokens(reply, model=model)
-            prompt_tokens = prompt_tokens or estimate_message_tokens(payload, model=model)
-            total_tokens = total_tokens or (prompt_tokens + completion_tokens)
-            await _log_msg(db, session_id, current_user.id, "assistant", reply, model,
-                           ps_scanned=True, ps_action="pass", response_ms=resp_ms)
-            today_used = used_today + 1
-            yield f"data: {json.dumps({'type': 'done', 'model': model, 'session_id': session_id, 'ps_scanned': True, 'ps_action': 'gateway', 'ps_violations': [], 'messages_today': today_used, 'daily_limit': current_user.daily_message_limit, 'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens, 'total_tokens': total_tokens})}\n\n"
-            return
 
         # ── API mode: explicit PS scan + LiteLLM/per-user key ─────────────────
         prompt_violations: list = []
@@ -3889,9 +3654,7 @@ async def verify_email_code(body: EmailCodeVerify):
 
 class GuestPSConfig(BaseModel):
     base_url: Optional[str] = None
-    gateway_url: Optional[str] = None
     app_id: Optional[str] = None
-    mode: str = "api"
     enabled: bool = True
 
 class GuestChatRequest(BaseModel):
@@ -4080,24 +3843,9 @@ async def guest_chat_stream(
 
     cfg = request.ps_config
     ps_client: Optional[PromptSecurityClient] = None
-    ps_gw_client: Optional[AsyncOpenAI] = None
-    ps_mode = cfg.mode if cfg else "api"
 
     if cfg and cfg.enabled and cfg.base_url and cfg.app_id and not request.skip_ps:
-        if ps_mode == "api":
-            ps_client = PromptSecurityClient(base_url=cfg.base_url, app_id=cfg.app_id)
-        elif ps_mode == "gateway" and cfg.gateway_url:
-            gw_host = cfg.gateway_url.rstrip("/")
-            gw_base = gw_host if gw_host.endswith("/v1") else gw_host + "/v1"
-            provider = _detect_provider(model)
-            llm_key = _SHARED_LLM_KEYS.get(provider, "")
-            if llm_key:
-                ps_gw_client = AsyncOpenAI(
-                    api_key=llm_key,
-                    base_url=gw_base,
-                    timeout=30.0,
-                    default_headers={"ps-app-id": cfg.app_id},
-                )
+        ps_client = PromptSecurityClient(base_url=cfg.base_url, app_id=cfg.app_id)
 
     async def _persist_guest(content: str, action: str, scanned: bool, violations: list, elapsed_ms: int,
                              prompt_tokens: Optional[int] = None, completion_tokens: Optional[int] = None,
@@ -4137,42 +3885,6 @@ async def guest_chat_stream(
         payload = [{"role": "system", "content": system_prompt}] + [
             {"role": m.role, "content": _build_content(m)} for m in request.messages
         ]
-
-        # Gateway mode
-        if ps_gw_client:
-            try:
-                prompt_tokens = estimate_message_tokens(payload, model=model)
-                stream = await ps_gw_client.chat.completions.create(
-                    model=model, messages=payload, stream=True
-                )
-                async for chunk in stream:
-                    if getattr(chunk, "usage", None):
-                        prompt_tokens = getattr(chunk.usage, "prompt_tokens", prompt_tokens)
-                        completion_tokens = getattr(chunk.usage, "completion_tokens", completion_tokens)
-                        total_tokens = getattr(chunk.usage, "total_tokens", total_tokens)
-                    if chunk.choices and chunk.choices[0].delta.content:
-                        token = chunk.choices[0].delta.content
-                        reply += token
-                        yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
-            except openai.BadRequestError as e:
-                body_str = str(e).lower()
-                elapsed = int((time.monotonic() - t0) * 1000)
-                if any(w in body_str for w in ("block", "policy", "violat", "denied")):
-                    yield f"data: {json.dumps({'type': 'blocked', 'action': 'block', 'violations': []})}\n\n"
-                    await _persist_guest("[BLOCKED by Prompt Security Gateway]", "block", True, [], elapsed)
-                else:
-                    yield f"data: {json.dumps({'type': 'error', 'detail': f'Gateway error: {e}'})}\n\n"
-                return
-            except Exception as e:
-                yield f"data: {json.dumps({'type': 'error', 'detail': f'Gateway error: {e}'})}\n\n"
-                return
-            elapsed = int((time.monotonic() - t0) * 1000)
-            completion_tokens = completion_tokens or estimate_text_tokens(reply, model=model)
-            prompt_tokens = prompt_tokens or estimate_message_tokens(payload, model=model)
-            total_tokens = total_tokens or (prompt_tokens + completion_tokens)
-            yield f"data: {json.dumps({'type': 'done', 'model': model, 'ps_scanned': True, 'ps_action': 'gateway', 'ps_violations': [], 'messages_today': 0, 'daily_limit': None, 'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens, 'total_tokens': total_tokens})}\n\n"
-            await _persist_guest(reply, "gateway", True, [], elapsed, prompt_tokens, completion_tokens, total_tokens)
-            return
 
         # API mode: PS prompt scan
         if ps_client:
@@ -4284,7 +3996,6 @@ def _user_out(user: User) -> UserOut:
         ps_tenant_id=user.ps_tenant_id,
         ps_tenant=PSTenantOut.model_validate(user.ps_tenant) if user.ps_tenant else None,
         ps_configured=bool(user.ps_tenant_id and user.ps_api_key_enc),
-        ps_mode=user.ps_mode,
         ps_enabled=user.ps_enabled,
         llm_key_settings_visible=SHOW_LLM_KEY_SETTINGS,
         llm_keys_configured=llm_providers,

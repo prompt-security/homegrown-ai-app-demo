@@ -12,8 +12,7 @@ A multi-user AI chat application with deep [Prompt Security](https://www.prompt.
 - **Multiple LLM providers** — OpenAI, Anthropic, Google, Perplexity, and OpenRouter (including free models) via LiteLLM
 
 ### Prompt Security Integration
-- **API mode** — explicit prompt and response scanning before and after each LLM call; violations shown as clickable detail cards with full PS response JSON
-- **Gateway mode** — all LLM traffic routed through the PS proxy URL; no explicit scan calls, PS intercepts at the network layer
+- **Prompt Security API scanning** — explicit prompt and response scanning (`POST /api/protect`) before and after each LLM call; violations shown as clickable detail cards with full PS response JSON
 - **PS API inspector** — collapsible panel beneath each violation card shows raw PS request/response JSON, syntax-highlighted
 - **File sanitization** — dedicated **🛡️ File Scan** button in the toolbar opens a full-width modal; drag-and-drop or load a built-in example file (PII test PDF) and submit it through the PS `/api/sanitizeFile` two-step async API; results show an action badge, per-category finding chips (e.g. Sensitive Data, Language Detector), and a detailed entity table with type, original value, confidence score, and redacted token for each finding
 
@@ -21,7 +20,8 @@ A multi-user AI chat application with deep [Prompt Security](https://www.prompt.
 - **Interactive walkthrough** — step-by-step tour showing the exact Python code running at each stage: user input → PS prompt scan → LLM call → PS response scan → display
 - **Side-by-side compare mode** — splits the chat into two live columns: left with PS active, right with raw LLM output, so the impact of PS is immediately visible
 - **Pre-built demo scenarios** — ready-to-load prompts for PII detection, topic policy, token DoS, and prompt injection, each with Load and Compare buttons
-- **API Flow diagram** — custom diagram showing the full request path (User → App + PS Engine → LLM Providers) with bidirectional arrows
+- **API Flow diagram** — animated architecture-style diagram (Intro → API Flow) showing User → App → Prompt Security scan → LLM → Prompt Security scan → User, with hover tooltips
+- **Integration Guide** — copy-ready Prompt Security API examples (cURL / Python / Node.js) for prompt and response protection, the full prevention flow, policies and metadata fields, file sanitization, the response format, and no-code tools, plus LiteLLM / Portkey / NeMo plugin snippets
 
 ### Admin & Audit
 - **Admin dashboard** — message volume charts, model distribution, PS action breakdown, top users, per-user detail views
@@ -189,15 +189,14 @@ Discovered models are persisted in the database and survive restarts. Re-trigger
 ### Setup
 
 1. Log in as admin and go to **Settings → PS Regions**.
-2. Create a region with your PS `base_url` (API mode) and optionally a `gateway_url` (Gateway mode). Both URLs must be public HTTPS hostnames — localhost, `.local`, private IPs, and reserved networks are rejected.
-3. In **Settings → Security**, select the region, enter your PS App ID, and choose API or Gateway mode.
+2. Create a region with your PS `base_url`. It must be a public HTTPS hostname — localhost, `.local`, private IPs, and reserved networks are rejected.
+3. In **Settings → Security**, select the region and enter your PS App ID.
 
-### Modes
+### How scanning works
 
-| Mode | How it works |
-| ---- | ------------ |
-| **API mode** | The app calls the PS API explicitly before and after each LLM call. Violations are shown as clickable detail cards. |
-| **Gateway mode** | All LLM traffic is routed through the PS proxy URL. No explicit scan calls — PS intercepts at the network layer. |
+The app calls the Prompt Security API (`POST /api/protect`) explicitly before and after each LLM call. Violations are shown as clickable detail cards.
+
+> Gateway mode was removed on 2026-12-21. Existing users and open-mode browsers that were set to Gateway mode fall back to API scanning automatically; the `ps_tenants.gateway_url` and `users.ps_mode` columns are kept but no longer used, and will be dropped in a later release.
 
 > **Important:** Each PS tenant has its own App ID. If you switch tenants, you must re-enter the App ID for the new tenant. The previous App ID is automatically cleared on tenant change.
 

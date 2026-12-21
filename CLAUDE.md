@@ -59,7 +59,7 @@ Tests use SQLite in-memory via `conftest.py` — no running Postgres or LiteLLM 
 
 ### Key data flows
 
-**Chat (streaming):** `POST /chat/stream` → PS prompt scan (API mode) or pass-through (gateway mode) → LLM call (LiteLLM proxy for config-file models, or direct provider API for `provider/`-prefixed models) → PS response scan → SSE to browser. Gateway mode routes through the PS proxy URL instead of calling PS explicitly.
+**Chat (streaming):** `POST /chat/stream` → PS prompt scan (`POST /api/protect`) → LLM call (LiteLLM proxy for config-file models, or direct provider API for `provider/`-prefixed models) → PS response scan → SSE to browser. Gateway mode was removed (2026-12-21); `PSTenant.gateway_url` and `User.ps_mode` are deprecated, unused columns kept for rollback safety — do not build on them.
 
 **File scan:** `POST /upload/sanitize` or `POST /guest/upload/sanitize` → PS two-step async API: `POST /api/sanitizeFile` (returns `jobId`) → `GET /api/sanitizeFile?jobId=X` (poll until `status=done`) → findings rendered with per-category chips and entity detail rows. Result fields live under `metadata.findings` in the PS response.
 
@@ -184,3 +184,4 @@ Without credentials: all PS tests skip (yellow in CI), none fail.
 
 - **2026-06-09** — Session log section added; CLAUDE.md pre-existed.
 - **2026-06-15** — Multi-country language picker feature: `<select>` dropdowns for 7 PII countries + Prompt Injection; real PS API tests with coverage guard; CLAUDE.md translation guide.
+- **2026-12-21** — Intro modal: AI GW Architecture tab removed, API Flow redrawn in the architecture SVG style, Integration Guide rebuilt from the PS API docs (`INTEG_EXAMPLES` in `index.html`). Gateway mode feature removed (phase 1, columns kept).

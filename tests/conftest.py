@@ -59,7 +59,6 @@ async def test_tenant(db: AsyncSession):
     tenant = PSTenant(
         name="TestTenant",
         base_url="https://test.prompt.security",
-        gateway_url="https://test.prompt.security/v1",
     )
     db.add(tenant)
     await db.commit()
