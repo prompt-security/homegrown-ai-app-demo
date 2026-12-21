@@ -73,6 +73,8 @@ Tests use SQLite in-memory via `conftest.py` — no running Postgres or LiteLLM 
 - `DEFAULT_DAILY_LIMIT` — per-user message cap (null = unlimited)
 - `MAX_FILE_SIZE_MB` — upload size limit (default 10 MB)
 - `SANITIZE_MAX_PER_MINUTE` — rate limit for file scans per user (default 5)
+- `RAG_DEFAULT_MODEL` — model the RAG demo flows recommend and switch to (default `ollama/qwen3:30b`; overridden by the `rag_model` AppSetting)
+- `OLLAMA_BASE_URL` — Ollama endpoint when no `ollama_base_url` AppSetting is saved; `OLLAMA_READ_TIMEOUT_S` — Ollama read timeout (default 300)
 - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GOOGLE_API_KEY` / `PERPLEXITY_API_KEY` / `OPENROUTER_API_KEY` — shared provider keys (can also be set via Admin → Settings)
 
 ---

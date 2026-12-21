@@ -923,6 +923,17 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
                   <div id="ollamaRemoteNote" style="display:none;font-size:12px;color:var(--muted)">☁ Remote Ollama instance — no local container required.</div>
                 </div>
 
+                <div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
+                  <div class="setting-label">RAG Demo Model</div>
+                  <div class="setting-desc">
+                    Model the RAG demo flows switch to (any model works; this is only the recommended one).
+                    Default: <code>ollama/qwen3:30b</code>. Leave blank to keep whatever model the user selected.
+                  </div>
+                  <input type="text" id="appRagModel" placeholder="ollama/qwen3:30b" maxlength="200"
+                    autocomplete="off" spellcheck="false"
+                    style="width:100%;max-width:520px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;padding:6px 10px;outline:none">
+                </div>
+
                 <div id="row-ollama-model" class="setting-row" style="flex-direction:column;align-items:flex-start;gap:8px">
                   <div class="setting-label">Active Model</div>
                   <div class="setting-desc">
@@ -1104,7 +1115,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     <div class="field"><label>Daily Message Limit</label><input type="number" id="umLimit" placeholder="e.g. 50 (0 = unlimited)"></div>
     <div class="field">
       <label>Allowed Models</label>
-      <input type="text" id="umModels" placeholder="Leave blank for all models, or: gpt-4o,claude-3-5-sonnet">
+      <input type="text" id="umModels" placeholder="Leave blank for all models, or: ollama/qwen3:30b,claude-sonnet-4-5-20250929">
       <div class="hint">Comma-separated model IDs</div>
     </div>
     <div class="field"><label>Active</label><select id="umActive"><option value="true">Yes</option><option value="false">No</option></select></div>
@@ -1338,6 +1349,8 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     if (togEl) { togEl.checked = ollamaOn; onOllamaToggle(ollamaOn); }
     const ouEl = document.getElementById('appOllamaUrl');
     if (ouEl) ouEl.value = settings.ollama_base_url ?? 'http://ollama:11434';
+    const rmEl = document.getElementById('appRagModel');
+    if (rmEl) rmEl.value = settings.rag_model ?? 'ollama/qwen3:30b';
     const omEl = document.getElementById('appOllamaModels');
     if (omEl) {
       omEl.value = settings.ollama_model_ids ?? '';
@@ -2092,6 +2105,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     const ollamaOn  = document.getElementById('ollamaEnabled').checked;
     const ollamaUrl = document.getElementById('appOllamaUrl').value.trim();
     const ollamaIds = document.getElementById('appOllamaModels').value.trim();
+    const ragModel  = (document.getElementById('appRagModel')?.value ?? '').trim();
 
     if (ollamaOn && ollamaUrl && !ollamaUrl.startsWith('http://') && !ollamaUrl.startsWith('https://')) {
       errEl.textContent = 'Ollama URL must start with http:// or https://'; errEl.style.display = 'block'; return;
@@ -2100,7 +2114,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border);bord
     btn.disabled = true; btn.textContent = 'Saving…';
     const res = await api('/admin/application-settings', {
       method: 'PATCH',
-      body: JSON.stringify({ ollama_enabled: ollamaOn, ollama_base_url: ollamaUrl, ollama_model_ids: ollamaIds }),
+      body: JSON.stringify({ ollama_enabled: ollamaOn, ollama_base_url: ollamaUrl, ollama_model_ids: ollamaIds, rag_model: ragModel }),
     });
     btn.disabled = false;
     if (res.ok) {

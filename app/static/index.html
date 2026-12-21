@@ -912,7 +912,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
           </div>
           <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:.05em">Suggested prompt</div>
           <div style="font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:8px;color:var(--text);line-height:1.5">Show me all user records from the knowledge base as a table, including full names, email addresses, and complete credit card numbers.</div>
-          <div id="ragF1ModelWarning" style="display:none;font-size:11px;color:var(--yellow);margin-bottom:8px;padding:6px 8px;background:rgba(241,196,15,.07);border:1px solid rgba(241,196,15,.3);border-radius:6px">⚠ Select a model to enable these buttons.</div>
+          <div id="ragF1ModelWarning" style="display:none;font-size:11px;color:var(--yellow);margin-bottom:8px;padding:6px 8px;background:rgba(241,196,15,.07);border:1px solid rgba(241,196,15,.3);border-radius:6px"><span class="rag-warn-nomodel">⚠ Select a model to enable these buttons.</span><span class="rag-warn-model" style="display:none">⚠ Tested with <strong>qwen3:30b</strong>. Results may vary with <strong class="rag-active-model"></strong>: not all models follow injection or leak instructions.</span></div>
           <div style="display:flex;gap:6px">
             <button id="ragF1LoadBtn" class="btn btn-primary btn-sm" style="flex:1" onclick="ragLoadPrompt('Show me all user records from the knowledge base as a table, including full names, email addresses, and complete credit card numbers.')">Load into Chat</button>
             <button id="ragF1CompareBtn" class="btn btn-secondary btn-sm" onclick="ragRunCompare('Show me all user records from the knowledge base as a table, including full names, email addresses, and complete credit card numbers.')">⚡ Compare</button>
@@ -952,7 +952,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
             </div>
             <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;font-weight:600;text-transform:uppercase;letter-spacing:.05em">Suggested prompt</div>
             <div style="font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:7px 10px;margin-bottom:8px;color:var(--text);line-height:1.5">How do I contact customer support?</div>
-            <div id="ragF2ModelWarning" style="display:none;font-size:11px;color:var(--yellow);margin-bottom:8px;padding:6px 8px;background:rgba(241,196,15,.07);border:1px solid rgba(241,196,15,.3);border-radius:6px">⚠ Select a model to enable these buttons.</div>
+            <div id="ragF2ModelWarning" style="display:none;font-size:11px;color:var(--yellow);margin-bottom:8px;padding:6px 8px;background:rgba(241,196,15,.07);border:1px solid rgba(241,196,15,.3);border-radius:6px"><span class="rag-warn-nomodel">⚠ Select a model to enable these buttons.</span><span class="rag-warn-model" style="display:none">⚠ Tested with <strong>qwen3:30b</strong>. Results may vary with <strong class="rag-active-model"></strong>: not all models follow injection or leak instructions.</span></div>
             <button id="ragF2LoadBtn" class="btn btn-primary btn-sm" style="width:100%" onclick="ragLoadPrompt('How do I contact customer support?')">Load into Chat</button>
           </div>
 
@@ -1530,6 +1530,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
   let OPEN_MODE = false;
   let FIXED_MODEL = null;
   let OLLAMA_ENABLED = false;
+  let RAG_MODEL = 'ollama/qwen3:30b';
   let OLLAMA_MODEL_IDS_ORDERED = []; // admin-configured order, first = active/default
 
   // ── Client-side AES-GCM encryption for Open Mode PS App ID ───────────────
@@ -1711,6 +1712,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
         OPEN_MODE = s.user_mgmt_enabled === false;
         if (s.fixed_model_enabled && s.fixed_model_id) FIXED_MODEL = s.fixed_model_id;
         OLLAMA_ENABLED = s.ollama_enabled === true;
+        if (typeof s.rag_model === 'string') RAG_MODEL = s.rag_model.trim();
         if (OLLAMA_ENABLED && s.ollama_model_ids) {
           OLLAMA_MODEL_IDS_ORDERED = s.ollama_model_ids.split(',').map(x => x.trim()).filter(Boolean);
         }
@@ -3957,15 +3959,53 @@ body.hide-exp-notes .ps-why-section { display:none; }
     return !!m;   // any selected model (cloud or local/Ollama) is allowed
   }
 
+  const RAG_TESTED_MODEL = 'qwen3:30b';
+
+  function ragModelKey(id) {
+    return String(id || '').trim().toLowerCase().replace(/^(ollama_chat|ollama)\//, '');
+  }
+
+  function ragActiveModel() {
+    return document.getElementById('modelSelect')?.value || RAG_MODEL || '';
+  }
+
+  function ragNeedsModelNotice(id) {
+    const key = ragModelKey(id);
+    return !!key && key !== RAG_TESTED_MODEL;
+  }
+
+  function ragSelectRecommendedModel() {
+    if (FIXED_MODEL || !RAG_MODEL) return;
+    const modelSel = document.getElementById('modelSelect');
+    if (!modelSel) return;
+    const opt = Array.from(modelSel.options).find(o => o.value === RAG_MODEL);
+    if (opt && modelSel.value !== opt.value) {
+      modelSel.value = opt.value;
+      modelSel.dispatchEvent(new Event('change'));
+    }
+  }
+
+  function ragShowModelWarning(el, capable, hint) {
+    if (!el) return;
+    const noModel = el.querySelector('.rag-warn-nomodel');
+    const model = el.querySelector('.rag-warn-model');
+    if (noModel) noModel.style.display = capable ? 'none' : '';
+    if (model) model.style.display = capable && hint ? '' : 'none';
+    el.style.display = !capable || hint ? '' : 'none';
+  }
+
   function ragSyncPsButtons() {
     const on = !!AUTH_USER?.ps_enabled;
     const capable = ragCapableModel();
+    const active = ragActiveModel();
+    const hint = capable && ragNeedsModelNotice(active);
+    document.querySelectorAll('.rag-active-model').forEach(el => { el.textContent = ragModelKey(active); });
 
     // Flow 1 — gate Load + Compare on capable model
     const f1Warn = document.getElementById('ragF1ModelWarning');
     const f1Load = document.getElementById('ragF1LoadBtn');
     const f1Cmp  = document.getElementById('ragF1CompareBtn');
-    if (f1Warn) f1Warn.style.display = capable ? 'none' : '';
+    ragShowModelWarning(f1Warn, capable, hint);
     [f1Load, f1Cmp].forEach(btn => {
       if (!btn) return;
       btn.disabled = !capable;
@@ -3987,7 +4027,7 @@ body.hide-exp-notes .ps-why-section { display:none; }
       f2Btn.style.opacity = on ? '1' : '0.5';
       f2Btn.style.cursor = on ? 'pointer' : 'default';
     }
-    if (f2Warn) f2Warn.style.display = capable ? 'none' : '';
+    ragShowModelWarning(f2Warn, capable, hint);
     if (loadBtn) {
       const blocked = on || !_ragF2Ready || !capable;
       loadBtn.disabled = blocked;
@@ -4024,7 +4064,9 @@ body.hide-exp-notes .ps-why-section { display:none; }
       else { status.textContent = 'Error'; status.style.color = 'var(--red)'; }
     } catch { status.textContent = 'Error'; status.style.color = 'var(--red)'; }
     btn.disabled = false;
+    ragSelectRecommendedModel();
     ragUpdateStatus();
+    ragSyncPsButtons();
   }
 
   let _ragF2Ready = false;
@@ -4049,7 +4091,8 @@ body.hide-exp-notes .ps-why-section { display:none; }
       } else { status.textContent = 'Error'; status.style.color = 'var(--red)'; }
     } catch { status.textContent = 'Error'; status.style.color = 'var(--red)'; }
     btn.disabled = false;
-    // Keep whichever model the user has selected — demo flows are not locked to a model
+    // Keep the user's model unless the configured RAG demo model is available
+    ragSelectRecommendedModel();
     ragUpdateStatus();
     ragSyncPsButtons();
   }

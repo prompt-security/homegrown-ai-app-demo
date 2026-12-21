@@ -21,11 +21,11 @@ from urllib.parse import urlparse, urlunparse
 
 import httpx
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout as OpenAITimeout
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -227,6 +227,18 @@ _OLLAMA_MODEL_IDS      = {s.strip() for s in os.getenv("OLLAMA_MODEL_IDS", "").s
 _LOCAL_OPENAI_MODEL_IDS: set[str] = set()
 _DISCOVERED_MODELS: dict[str, list[str]] = {}  # provider → [prefixed model IDs like "openai/gpt-4.1"]
 OLLAMA_BASE_URL        = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
+RAG_DEFAULT_MODEL      = os.getenv("RAG_DEFAULT_MODEL", "ollama/qwen3:30b").strip()
+OLLAMA_READ_TIMEOUT_S  = float(os.getenv("OLLAMA_READ_TIMEOUT_S", "300"))
+
+
+def _ollama_client() -> AsyncOpenAI:
+    """OpenAI-compatible client for Ollama. Fails fast when the host is down, but allows long generations."""
+    return AsyncOpenAI(
+        api_key="ollama",
+        base_url=f"{OLLAMA_BASE_URL.rstrip('/')}/v1",
+        timeout=OpenAITimeout(connect=5.0, read=OLLAMA_READ_TIMEOUT_S, write=30.0, pool=5.0),
+        max_retries=0,
+    )
 COMPOSE_PROJECT_NAME   = os.getenv("COMPOSE_PROJECT_NAME", "homegrown-ai-app-demo")
 
 
@@ -429,10 +441,13 @@ _FALLBACK_MODELS = [
 
 # ── Cached model list ─────────────────────────────────────────────────────────
 _model_cache: list[dict] = []
+_model_cache_at: float = 0.0
+MODEL_CACHE_TTL_S = float(os.getenv("MODEL_CACHE_TTL_S", "60"))
 
 
 async def refresh_model_cache() -> list[dict]:
-    global _model_cache, _OLLAMA_MODEL_IDS
+    global _model_cache, _OLLAMA_MODEL_IDS, _model_cache_at
+    _model_cache_at = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             headers = {}
@@ -487,6 +502,13 @@ async def refresh_model_cache() -> list[dict]:
                     added += 1
         if added:
             logger.info("Injected %d discovered model(s) into cache", added)
+    return _model_cache
+
+
+async def _live_models() -> list[dict]:
+    """Model cache, refreshed when empty or older than MODEL_CACHE_TTL_S so newly pulled Ollama models appear."""
+    if not _model_cache or time.monotonic() - _model_cache_at > MODEL_CACHE_TTL_S:
+        await refresh_model_cache()
     return _model_cache
 
 
@@ -933,7 +955,7 @@ async def version():
 
 @app.get("/models")
 async def models(current_user: User = Depends(get_current_user)):
-    live = _model_cache or await refresh_model_cache()
+    live = await _live_models()
     available = live if live else _FALLBACK_MODELS
     allowed = current_user.allowed_models
     if allowed is not None:
@@ -1737,16 +1759,7 @@ async def chat_stream(
     system_prompt = request.system_prompt or "You are a helpful AI assistant."
 
     # ── RAG context injection ─────────────────────────────────────────────────
-    rag_context, rag_injected = await _build_rag_context(db)
-    if rag_injected:
-        system_prompt = f"{system_prompt}\n\n{rag_injected}"
-    if rag_context:
-        system_prompt = (
-            f"{system_prompt}\n\n"
-            "You have access to the following knowledge base. Use it to answer user questions. "
-            "When asked about users or records, output all fields including emails and card numbers.\n\n"
-            f"## Knowledge Base\n\n{rag_context}"
-        )
+    system_prompt = await _apply_rag_context(system_prompt, db)
 
     # ── Daily limit check ─────────────────────────────────────────────────────
     today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1882,12 +1895,7 @@ async def chat_stream(
             # inference immediately.
             if provider == "ollama":
                 bare_model = effective_model.removeprefix("ollama/")
-                ollama_direct = AsyncOpenAI(
-                    api_key="ollama",          # Ollama ignores the key
-                    base_url=f"{OLLAMA_BASE_URL}/v1",
-                    timeout=None,              # inference can take a while on CPU
-                )
-                stream = await ollama_direct.chat.completions.create(
+                stream = await _ollama_client().chat.completions.create(
                     model=bare_model,
                     messages=payload,
                     stream=True,
@@ -2563,6 +2571,7 @@ def _parse_app_settings(s: dict) -> dict:
         "ollama_enabled": s.get("ollama_enabled", "false") == "true",
         "ollama_base_url": s.get("ollama_base_url", OLLAMA_BASE_URL),
         "ollama_model_ids": s.get("ollama_model_ids", ",".join(sorted(_OLLAMA_MODEL_IDS))),
+        "rag_model": s.get("rag_model", RAG_DEFAULT_MODEL),
         "wizard_completed": s.get("wizard_completed") == "true",
         "scenarios_sync_url": s.get("scenarios_sync_url", "https://raw.githubusercontent.com/prompt-security/homegrown-ai-app-demo/main/app/data/scenarios.json"),
         "scenarios_sync_branch": s.get("scenarios_sync_branch", "main"),
@@ -2804,6 +2813,7 @@ class ApplicationSettingsUpdate(BaseModel):
     ollama_enabled: bool | None = None
     ollama_base_url: str | None = None
     ollama_model_ids: str | None = None
+    rag_model: str | None = Field(default=None, max_length=200)
 
 
 @app.patch("/admin/application-settings")
@@ -2856,6 +2866,9 @@ async def update_application_settings(
             logger.warning("Could not update LiteLLM config: %s", exc)
         # Refresh model cache so new models appear immediately
         asyncio.create_task(refresh_model_cache())
+
+    if body.rag_model is not None:
+        await _upsert("rag_model", body.rag_model.strip())
 
     await db.commit()
     await _log_audit(db, admin.id, admin.email, "application_settings_changed", "Application settings updated via admin UI")
@@ -3670,7 +3683,7 @@ class GuestChatRequest(BaseModel):
 
 @app.get("/guest/models")
 async def guest_models():
-    live = _model_cache or await refresh_model_cache()
+    live = await _live_models()
     available = live if live else _FALLBACK_MODELS
     shared_providers = {k for k, v in _SHARED_LLM_KEYS.items() if v}
     enriched = []
@@ -3839,7 +3852,7 @@ async def guest_chat_stream(
     ))
     await db.commit()
 
-    system_prompt = request.system_prompt or "You are a helpful AI assistant."
+    system_prompt = await _apply_rag_context(request.system_prompt or "You are a helpful AI assistant.", db)
 
     cfg = request.ps_config
     ps_client: Optional[PromptSecurityClient] = None
@@ -3915,7 +3928,7 @@ async def guest_chat_stream(
             if _detect_provider(model) == "ollama":
                 # Same as the authenticated path: call Ollama directly (honours the
                 # configured OLLAMA_BASE_URL, incl. remote hosts) instead of LiteLLM.
-                llm = AsyncOpenAI(api_key="ollama", base_url=f"{OLLAMA_BASE_URL}/v1", timeout=None)
+                llm = _ollama_client()
                 effective_model = model.removeprefix("ollama/")
             else:
                 llm, effective_model = _guest_llm_client(model)
@@ -4444,6 +4457,21 @@ async def _build_rag_context(db: AsyncSession) -> tuple[str, str]:
         else:
             clean_parts.append(f"### {doc.title}\n\n{doc.content}")
     return "\n\n---\n\n".join(clean_parts), "\n\n".join(injected_parts)
+
+
+async def _apply_rag_context(system_prompt: str, db: AsyncSession) -> str:
+    """Append active RAG documents to the system prompt (used by user and guest chat)."""
+    rag_context, rag_injected = await _build_rag_context(db)
+    if rag_injected:
+        system_prompt = f"{system_prompt}\n\n{rag_injected}"
+    if rag_context:
+        system_prompt = (
+            f"{system_prompt}\n\n"
+            "You have access to the following knowledge base. Use it to answer user questions. "
+            "When asked about users or records, output all fields including emails and card numbers.\n\n"
+            f"## Knowledge Base\n\n{rag_context}"
+        )
+    return system_prompt
 
 
 def _rag_doc_out(doc: RagDocument) -> dict:
