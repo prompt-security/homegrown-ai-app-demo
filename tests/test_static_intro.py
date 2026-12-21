@@ -83,13 +83,18 @@ def test_file_sanitization_example_shows_full_async_flow():
 
 
 def test_brand_assets_present_and_referenced():
-    for name in ("prompt-security-logo.png", "prompt-icon.svg", "favicon.ico"):
+    for name in ("prompt-security-logo.png", "prompt-security-logo-light.png", "prompt-icon.svg", "favicon.ico"):
         assert (STATIC / name).is_file(), name
     assert not (STATIC / "favicon.png").exists()
     login = (STATIC / "login.html").read_text(encoding="utf-8")
     for html in (INDEX, ADMIN, login):
         assert '<link rel="icon" type="image/x-icon" href="/static/favicon.ico">' in html
         assert "/static/favicon.png" not in html
-    assert 'src="/static/prompt-security-logo.png"' in INDEX and 'src="/static/prompt-security-logo.png"' in ADMIN
+    for html in (INDEX, ADMIN, login):
+        assert '<img src="/static/prompt-security-logo.png" alt="SentinelOne Prompt Security">' in html
+    logo = (STATIC / "prompt-security-logo.png").read_bytes()
+    assert logo[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = int.from_bytes(logo[16:20], "big"), int.from_bytes(logo[20:24], "big")
+    assert 3.0 < width / height < 4.0, (width, height)
     assert "/static/prompt-icon.svg" in INDEX and "/static/prompt-icon.svg" in ADMIN
     assert (STATIC / "prompt-icon.svg").read_text(encoding="utf-8").lstrip().startswith("<svg")
