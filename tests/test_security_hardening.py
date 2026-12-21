@@ -89,10 +89,7 @@ def test_ps_tenant_schema_documents_https_public_host_contract():
         base_url = schema["properties"]["base_url"]
         assert "private IPs" in base_url["description"]
         assert string_schema(base_url)["pattern"] == "^https://"
-
-        gateway_url = schema["properties"]["gateway_url"]
-        assert "localhost" in gateway_url["description"]
-        assert string_schema(gateway_url)["pattern"] == "^https://"
+        assert "gateway_url" not in schema["properties"]
 
 
 def test_dockerfile_uses_non_root_runtime_user():
@@ -149,15 +146,15 @@ def test_external_url_validation_rejects_unsafe_targets(url):
     import main
 
     with pytest.raises(HTTPException):
-        main._validate_external_https_url(url, "gateway_url")
+        main._validate_external_https_url(url, "base_url")
 
 
 def test_external_url_validation_allows_https_hostnames():
     import main
 
     assert (
-        main._validate_external_https_url("https://test.prompt.security/v1", "gateway_url")
-        == "https://test.prompt.security/v1"
+        main._validate_external_https_url("https://test.prompt.security", "base_url")
+        == "https://test.prompt.security"
     )
 
 
