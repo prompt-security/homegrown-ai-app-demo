@@ -1,5 +1,9 @@
 # Changelog
 
+## [2026-12-21]
+### Changed
+- RAG demo flows 1 & 2: Load into Chat / Compare / Load buttons are no longer restricted to cloud models; they work with whichever model is currently selected (including Ollama/local models), and Flow 2 setup no longer force-switches the picker to `gpt-4o-mini` — @pj.norris
+
 ## [2026-12-17]
 ### Fixed
 - Open-mode (guest) chat with Ollama models was routed through LiteLLM, which ignores the configured Ollama Base URL and failed with `model 'llama2' not found` / 500s in the LiteLLM logs. The guest stream now calls Ollama directly, like the authenticated path — @pj.norris
