@@ -4491,16 +4491,27 @@ for field, text in (("prompt", "What is our refund policy?"),
       },
     },
     {
-      pane: 'files', title: 'Sanitize a file (upload, then poll)',
-      desc: 'Two-step async API. <code>POST /api/sanitizeFile</code> (multipart <code>file</code>, optional <code>policy_name</code>) returns a <code>jobId</code>; <code>GET /api/sanitizeFile?jobId=…</code> returns <code>status</code>, the redacted <code>content</code> and <code>metadata.findings</code>. Max file size 100 MB; results expire 5 minutes after the job completes.',
+      pane: 'files', title: 'Sanitize a file: submit, poll, fetch the result',
+      desc: 'Two-step async API. <strong>1. Submit:</strong> <code>POST /api/sanitizeFile</code> (multipart <code>file</code>, optional <code>policy_name</code>) returns <code>{"jobId": "…"}</code>. <strong>2. Fetch:</strong> poll <code>GET /api/sanitizeFile?jobId=…</code> every few seconds. While the job runs, <code>status</code> is <code>"processing"</code> (the value this demo app polls on). When it finishes, <code>status</code> is <code>"done"</code> and the body carries the redacted <code>content</code> plus <code>metadata.action</code>, <code>metadata.violations</code> and <code>metadata.findings</code>. Limits: files up to 100 MB (larger uploads return 400). SaaS jobs time out after 3 minutes (15 minutes on-prem). Results are kept for 5 minutes after the job completes; after that the GET returns <code>400 {"reason": "no such jobId"}</code>, so store the content right away.',
       code: {
         curl:
-`curl --location 'https://[REGION].prompt.security/api/sanitizeFile' \\
-  --header 'APP-ID: [APP_ID]' \\
-  --form 'file=@"./contract.pdf"'
+`PS_URL='https://[REGION].prompt.security'
+APP_ID='[APP_ID]'
 
-curl --location 'https://[REGION].prompt.security/api/sanitizeFile?jobId=[JOB_ID]' \\
-  --header 'APP-ID: [APP_ID]'`,
+JOB_ID=$(curl -s --location "$PS_URL/api/sanitizeFile" \\
+  --header "APP-ID: $APP_ID" \\
+  --form 'file=@"./contract.pdf"' | jq -r '.jobId')
+
+for i in $(seq 1 36); do
+  RESULT=$(curl -s --location "$PS_URL/api/sanitizeFile?jobId=$JOB_ID" \\
+    --header "APP-ID: $APP_ID")
+  STATUS=$(echo "$RESULT" | jq -r '.status')
+  [ "$STATUS" != "processing" ] && break
+  sleep 5
+done
+
+echo "$RESULT" | jq '{status, reason, action: .metadata.action, violations: .metadata.violations}'
+echo "$RESULT" | jq -r '.content // empty' > contract.sanitized.txt`,
         python:
 `import time
 import requests
@@ -4508,25 +4519,112 @@ import requests
 PS_URL = "https://[REGION].prompt.security"
 HEADERS = {"APP-ID": "[APP_ID]"}
 
-with open("contract.pdf", "rb") as f:
-    r = requests.post(f"{PS_URL}/api/sanitizeFile", headers=HEADERS,
-                      files={"file": ("contract.pdf", f, "application/pdf")}, timeout=60)
-r.raise_for_status()
-job_id = r.json()["jobId"]
 
-deadline = time.time() + 180
-while time.time() < deadline:
-    r = requests.get(f"{PS_URL}/api/sanitizeFile", headers=HEADERS,
-                     params={"jobId": job_id}, timeout=30)
+def submit(path):
+    with open(path, "rb") as f:
+        r = requests.post(f"{PS_URL}/api/sanitizeFile", headers=HEADERS,
+                          files={"file": f}, timeout=60)
     r.raise_for_status()
-    result = r.json()
-    if result.get("status") == "done":
-        break
-    time.sleep(5)
+    return r.json()["jobId"]
+
+
+def fetch_result(job_id, timeout_s=180, interval_s=5):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        r = requests.get(f"{PS_URL}/api/sanitizeFile", headers=HEADERS,
+                         params={"jobId": job_id}, timeout=30)
+        if r.status_code == 400:
+            raise RuntimeError(r.json().get("reason"))
+        r.raise_for_status()
+        result = r.json()
+        if result.get("status") != "processing":
+            return result
+        time.sleep(interval_s)
+    raise TimeoutError(f"job {job_id} not finished after {timeout_s}s")
+
+
+job_id = submit("contract.pdf")
+result = fetch_result(job_id)
 
 meta = result.get("metadata", {})
-print(meta.get("action"), meta.get("violations"))
-print(result.get("content"))`,
+print(result.get("status"), meta.get("action"), meta.get("violations"))
+for category, items in meta.get("findings", {}).items():
+    for item in items:
+        print(category, item.get("entity_type"), item.get("sanitized_entity"))
+
+with open("contract.sanitized.txt", "w", encoding="utf-8") as out:
+    out.write(result.get("content", ""))`,
+        node:
+`import { readFile, writeFile } from "node:fs/promises";
+
+const PS_URL = "https://[REGION].prompt.security";
+const HEADERS = { "APP-ID": "[APP_ID]" };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function submit(path) {
+  const form = new FormData();
+  form.append("file", new Blob([await readFile(path)]), path.split("/").pop());
+  const res = await fetch(PS_URL + "/api/sanitizeFile", { method: "POST", headers: HEADERS, body: form });
+  if (!res.ok) throw new Error("submit failed: " + res.status + " " + (await res.text()));
+  return (await res.json()).jobId;
+}
+
+async function fetchResult(jobId, timeoutMs = 180000, intervalMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await fetch(PS_URL + "/api/sanitizeFile?jobId=" + encodeURIComponent(jobId), { headers: HEADERS });
+    if (res.status === 400) throw new Error((await res.json()).reason);
+    if (!res.ok) throw new Error("poll failed: " + res.status);
+    const result = await res.json();
+    if (result.status !== "processing") return result;
+    await sleep(intervalMs);
+  }
+  throw new Error("job " + jobId + " not finished in time");
+}
+
+const jobId = await submit("./contract.pdf");
+const result = await fetchResult(jobId);
+
+const meta = result.metadata ?? {};
+console.log(result.status, meta.action, meta.violations);
+for (const [category, items] of Object.entries(meta.findings ?? {})) {
+  for (const item of items) console.log(category, item.entity_type, item.sanitized_entity);
+}
+await writeFile("contract.sanitized.txt", result.content ?? "");`,
+      },
+    },
+    {
+      pane: 'files', title: 'What GET /api/sanitizeFile returns when done',
+      desc: 'The response for a finished job (trimmed). <code>content</code> is the extracted text with sensitive values replaced by placeholders and depends on the file type. <code>metadata</code> follows the same <code>action</code> / <code>violations</code> / <code>findings</code> shape as <code>/api/protect</code>. An unknown or expired job returns <code>400 {"reason": "no such jobId"}</code>.',
+      code: {
+        json:
+`{
+  "status": "done",
+  "content": "… an AWS key ([REDACTED_AWS_CREDENTIALS_1]) … an email address ([REDACTED_EMAIL_ADDRESS_1]) …",
+  "metadata": {
+    "action": "modify",
+    "violations": ["Sensitive Data", "Secrets"],
+    "findings": {
+      "Secrets": [
+        {
+          "category": "Access Tokens",
+          "entity": "[REDACTED_AWS_CREDENTIALS_1]",
+          "entity_type": "AWS credentials",
+          "sanitized_entity": "[REDACTED_AWS_CREDENTIALS_1]"
+        }
+      ],
+      "Sensitive Data": [
+        {
+          "categories": ["PII", "GDPR", "CCPA", "PHI", "COPPA"],
+          "entity": "john@acme.com",
+          "entity_type": "EMAIL_ADDRESS",
+          "sanitized_entity": "[REDACTED_EMAIL_ADDRESS_1]",
+          "score": 0.95
+        }
+      ]
+    }
+  }
+}`,
       },
     },
     {

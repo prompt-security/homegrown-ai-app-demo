@@ -62,3 +62,15 @@ def test_gateway_mode_ui_removed():
         assert needle not in INDEX, needle
     for needle in ("psGwCard", "tmGw", "adminSwitchMode", "Gateway URL", "Gateway Mode", "testConnection('gw')"):
         assert needle not in ADMIN, needle
+
+
+def test_file_sanitization_example_shows_full_async_flow():
+    src = _integ_examples_source()
+    start = src.index("pane: 'files'")
+    end = src.index("pane: 'format'")
+    files = src[start:end]
+    for lang in ("curl:", "python:", "node:", "json:"):
+        assert lang in files, lang
+    for needle in ("jobId", "processing", '"done"', "no such jobId", "metadata", "content", "5 minutes"):
+        assert needle in files, needle
+    assert files.count("/api/sanitizeFile") >= 6
